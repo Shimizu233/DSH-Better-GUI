@@ -90,7 +90,7 @@ export const dictionaries = {
 
 const MODULES: {id: ModuleId; title: string; description: string; ready: boolean}[] = [
   { id: 'sidebarRowHider', title: 'sidebar.title', description: 'sidebar.description', ready: true },
-  { id: 'workspaceOpenDir', title: 'workspace.title', description: 'workspace.description', ready: false },
+  { id: 'workspaceOpenDir', title: 'workspace.title', description: 'workspace.description', ready: true },
   { id: 'nekoHero', title: 'neko.title', description: 'neko.description', ready: false },
   { id: 'autoDefault', title: 'auto.title', description: 'auto.description', ready: false },
   { id: 'modeSwitch', title: 'mode.title', description: 'mode.description', ready: false },

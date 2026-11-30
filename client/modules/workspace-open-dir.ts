@@ -51,10 +51,10 @@
 		const ABSOLUTE_PATH_RE = /^(?:[a-zA-Z]:[\\/]|\\\\|\/|~\/)/;
 
 		/** Host endpoint that opens + raises (mounted by lib/index.js). */
-		const OPEN_ROUTE = "/dsh-workspace-open-dir/open";
+		const OPEN_ROUTE = "/dsh-better-gui/workspace-open";
 
 		export interface WorkspaceClientContext extends EffectContext {
-			remote: {
+			remote?: {
 				session: {
 					openWorkspacePath: (input: {path: string}) => Promise<unknown> | unknown;
 				};
@@ -88,7 +88,7 @@
 			return candidate.closest('[role="button"][aria-label]');
 		}
 
-		export function apply(ctx: WorkspaceClientContext): void {
+		export function mountWorkspace(ctx: WorkspaceClientContext): () => void {
 			/** Shared open guard: ignore gestures while a launch is in flight. */
 			let opening = false;
 
@@ -101,7 +101,13 @@
 				if (opening) return;
 				opening = true;
 				const fallback = () => {
-					Promise.resolve(ctx.remote.session.openWorkspacePath({ path })).then(
+					const session = ctx.remote?.session;
+					if (session === undefined) {
+						opening = false;
+						console.warn("[dsh-workspace-open-dir] remote.session is unavailable");
+						return;
+					}
+					Promise.resolve(session.openWorkspacePath({ path })).then(
 						(result) => {
 							opening = false;
 							const outcome = result as {ok?: boolean} | null | undefined;
@@ -148,11 +154,13 @@
 				openDirectory(path);
 			};
 
-			ctx.effect(() => {
-				if (typeof document === "undefined") return;
-				document.addEventListener("click", onClickCapture, { capture: true });
-				return () => document.removeEventListener("click", onClickCapture, { capture: true });
-			}, "dsh-workspace-open-dir: capture workspace hover card clicks");
+			if (typeof document === "undefined") return () => {};
+			document.addEventListener("click", onClickCapture, { capture: true });
+			return () => document.removeEventListener("click", onClickCapture, { capture: true });
+		}
+
+		export function apply(ctx: WorkspaceClientContext): void {
+			ctx.effect(() => mountWorkspace(ctx), "dsh-better-gui: workspace directory clicks");
 		}
 
 		export const inject = ["remote", "remote.session"];

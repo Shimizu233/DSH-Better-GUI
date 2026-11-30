@@ -59,7 +59,7 @@ interface VolatileValue<T> {
 
 type MaybeVolatile<T> = T | VolatileValue<T>;
 
-interface ModuleContainer {
+export interface ModuleContainer {
   modules?: MaybeVolatile<Partial<Record<ModuleId, MaybeVolatile<Partial<ModuleSwitchConfig>>>>>;
 }
 

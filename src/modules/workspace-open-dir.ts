@@ -71,7 +71,7 @@ interface SessionControllerService {
 	openWorkspacePath: (input: {path: string}, signal: AbortSignal) => unknown;
 }
 
-const OPEN_ROUTE = "/dsh-workspace-open-dir/open";
+const OPEN_ROUTE = "/dsh-better-gui/workspace-open";
 /** How long the helper waits for the folder window to appear. */
 const FIND_TIMEOUT_MS = 6000;
 /** Upper bound for the whole helper run (find + escalating raise attempts). */
@@ -255,7 +255,7 @@ function readBody(req: IncomingMessage): Promise<string> {
 export const name = "dsh-workspace-open-dir";
 export const inject = ["webServer"];
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, isEnabled: () => boolean = () => true): void {
 	ctxLogger = ctx.logger;
 	const webServer = ctx.get("webServer") as WebServerService | undefined;
 	if (webServer === void 0 || typeof webServer.register !== "function") {
@@ -275,10 +275,14 @@ export function apply(ctx: Context): void {
 		return Promise.resolve(ctrl.openWorkspacePath({ path: dir }, ac.signal));
 	};
 
-	webServer.register({
-		kind: "exact",
-		path: OPEN_ROUTE,
-		handler: async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+	ctx.effect(() => {
+		const registration = webServer.register({
+			kind: "exact",
+			path: OPEN_ROUTE,
+			handler: async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+				if (!isEnabled()) {
+					return json(res, 404, { ok: false, error: "workspace module disabled" });
+				}
 			if (!isLoopback(req)) {
 				return json(res, 403, { ok: false, error: "loopback required" });
 			}
@@ -310,7 +314,11 @@ export function apply(ctx: Context): void {
 					error: errorMessage(error),
 				});
 			}
-		},
-	});
-	ctxLogger?.info?.("[dsh-workspace-open-dir] open route registered at " + OPEN_ROUTE);
+			},
+		});
+		ctxLogger?.info?.("[dsh-better-gui] workspace open route registered at " + OPEN_ROUTE);
+		return () => {
+			if (typeof registration === "function") registration();
+		};
+	}, "dsh-better-gui: workspace open route");
 }

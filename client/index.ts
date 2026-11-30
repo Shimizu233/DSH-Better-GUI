@@ -1,49 +1,25 @@
 import { createElement } from 'react';
-import type { ClientContext, ConfigForm, Dispose } from './contracts';
+import type { ClientContext } from './contracts';
+import { watchModule } from './lifecycle';
 import {
   DEFAULT_SIDEBAR_VISIBILITY,
   mountSidebar,
   type SidebarVisibility,
 } from './modules/sidebar-row-hider';
 import { dictionaries, SettingsPage, type BetterGuiConfig, type Translate } from './settings';
+import { mountWorkspace, type WorkspaceClientContext } from './modules/workspace-open-dir';
 
 export { registerSidebarRule } from './modules/sidebar-row-hider';
 export type { ExternalSidebarRule } from './modules/sidebar-row-hider';
 export type { BetterGuiConfig } from './settings';
 
-export const inject = ['slots', 'locale', 'configForms'];
+export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session'];
 
 function sidebarVisibility(config: BetterGuiConfig | undefined): SidebarVisibility {
   return {
     ...DEFAULT_SIDEBAR_VISIBILITY,
     ...config?.modules.sidebarRowHider,
   };
-}
-
-function watchSidebar(ctx: ClientContext, form: ConfigForm<BetterGuiConfig>): void {
-  ctx.effect(() => {
-    let mounted: Dispose | undefined;
-    let signature = '';
-
-    const sync = () => {
-      const value = form.getSnapshot().value;
-      const enabled = value?.modules.sidebarRowHider?.enabled === true;
-      const visibility = sidebarVisibility(value);
-      const nextSignature = enabled ? JSON.stringify(visibility) : '';
-      if (nextSignature === signature) return;
-      mounted?.();
-      mounted = undefined;
-      signature = nextSignature;
-      if (enabled) mounted = mountSidebar(visibility);
-    };
-
-    sync();
-    const unsubscribe = form.subscribe(sync);
-    return () => {
-      unsubscribe();
-      mounted?.();
-    };
-  }, 'dsh-better-gui: sidebar module lifecycle');
 }
 
 export function apply(ctx: ClientContext): void {
@@ -56,7 +32,20 @@ export function apply(ctx: ClientContext): void {
   const t: Translate = locale.bind('better-gui');
   const form = configForms.get<BetterGuiConfig>('better-gui');
 
-  watchSidebar(ctx, form);
+  watchModule(
+    ctx,
+    form,
+    value => value?.modules.sidebarRowHider?.enabled === true ? sidebarVisibility(value) : null,
+    value => mountSidebar(sidebarVisibility(value)),
+    'dsh-better-gui: sidebar module lifecycle',
+  );
+  watchModule(
+    ctx,
+    form,
+    value => value?.modules.workspaceOpenDir?.enabled === true ? {} : null,
+    () => mountWorkspace(ctx as WorkspaceClientContext),
+    'dsh-better-gui: workspace module lifecycle',
+  );
   ctx.effect(() => slots.inject('settings.section', () => slots.register({
     name: 'settings.section',
     id: 'better-gui',
