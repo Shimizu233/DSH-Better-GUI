@@ -1,0 +1,392 @@
+		const React = require("react");
+		const h = React.createElement;
+
+		/**
+		 * @typedef {Object} RowSettings
+		 * @property {string} label
+		 * @property {string} title
+		 * @property {number} order
+		 * @property {string} hint
+		 * @property {string} action
+		 * @property {string} missing
+		 * @property {string} blocked
+		 */
+
+		/**
+		 * @typedef {Object} SidebarRow
+		 * @property {string} [key]
+		 * @property {string} [label]
+		 * @property {string[]} [altLabels]
+		 * @property {string} [hideSelector]
+		 * @property {string} [clickSelector]
+		 * @property {boolean} [hideWrapper]
+		 * @property {RowSettings} [settings]
+		 */
+
+		/** @typedef {SidebarRow & {settings: RowSettings}} RowWithSettings */
+
+		/**
+		 * @typedef {Object} SlotRegistry
+		 * @property {(name: string, callback: () => () => void) => () => void} inject
+		 * @property {(options: {name: string, id: string, order?: number, label?: string}, component: () => unknown) => () => void} register
+		 */
+
+		/**
+		 * @typedef {Object} SidebarContext
+		 * @property {(callback: () => void | (() => void), description?: string) => void} effect
+		 * @property {(key: string) => unknown} get
+		 */
+
+		// ─────────────────────────────────────────────────────────────────────────
+		// dsh-sidebar-row-hider — hide sidebar rows by their accessible label, and
+		// leave a one-click door to whatever the row used to open.
+		//
+		// Why a stylesheet instead of unregistering the row:
+		//   Sidebar rows are owned by the plugin that registers them (footer actions
+		//   land in the `sidebar.footer.action` list slot, global panels in
+		//   `sidebar.panellist`). The slot registry has no public API for one plugin
+		//   to remove another plugin's entry — the only disposal handle belongs to
+		//   the registrant, and "abdication" is reserved for entries that threw. So
+		//   the alternatives were: disable the owning plugin (losing the feature
+		//   behind it) or hide the rendered row. This plugin does the second, and
+		//   adds a Settings section (`settings.section`) so a hidden row that had no
+		//   other entrance stays one click away.
+		//
+		// Contract this relies on (all of it stable, none of it private):
+		//   • Every row is a <button> whose accessible name equals the registered
+		//     label — true for both sidebar.footer.action entries and
+		//     sidebar.panellist entries in dsh 0.2.x.
+		//   • CSS attribute selectors re-evaluate on render, so hiding needs no
+		//     MutationObserver and cannot flicker: the rule is in place before the
+		//     shell paints its footer.
+		//   • display:none keeps the node mounted, so the Settings shortcut can
+		//     still forward a click to it. No state is faked: the owning plugin's
+		//     own dialog opens, with its own data.
+		//
+		// Cross-version behaviour:
+		//   If a future release changes a label (or a row is a different element),
+		//   the row simply comes back and the shortcut reports "没找到那一行"; nothing
+		//   errors and nothing else is affected. Fix = edit ROWS below and refresh.
+		// ─────────────────────────────────────────────────────────────────────────
+
+		/**
+		 * Rows to hide. `settings` adds a Settings-dialog section with a button that
+		 * forwards a click to the hidden row (only for rows whose panel would
+		 * otherwise be unreachable).
+		 */
+		const ROWS = /** @type {SidebarRow[]} */ ([
+			{
+				key: "agents-anywhere",
+				label: "远程控制",
+				// English label, in case the UI language changes.
+				altLabels: ["Remote Control"],
+				// @agents-anywhere/dsh-bridge-next offers a config panel + "打开面板"
+				// inside 插件 page, but no Settings section; forward the row's click so
+				// the panel is one click from Settings too.
+				settings: {
+					label: "远程控制",
+					title: "Agents Anywhere（远程控制）",
+					order: 32,
+					hint: "这一行已从侧边栏隐藏（dsh-sidebar-row-hider）。点下面的按钮会先关掉设置，再打开插件自己的面板（这样面板的关闭键才有用）；插件本身仍然启用。",
+					action: "打开远程控制面板",
+					missing: "没找到侧边栏那一行——插件可能被禁用或还没加载完，可去「插件」页的「远程控制」里查看。",
+					blocked: "设置没关掉，这次就没有打开面板（否则会变成一个关不掉的窗口）。请改用 侧栏「插件」→ 远程控制 →「查看」→「打开面板」。",
+				},
+			},
+			{
+				// ds-harness-remote 0.6.x — the 「Remote」 entry in `sidebar.footer.action`.
+				// Its own appearance setting only offers `standard` (that footer row) or
+				// `compact` (a 26px icon at the end of the account row); there is no
+				// "hide", so the row is hidden here — and, like 远程控制, it gets a
+				// Settings section that forwards a click to the row's own control.
+				key: "remote",
+				hideSelector: ".dshRemoteSidebarEntry",
+				// `remoteActive && wide` renders a div instead of a button; the selector
+				// matches whichever of the two is mounted.
+				clickSelector: ".dshRemoteSidebarEntry .dshRemoteModeButton",
+				settings: {
+					label: "Remote",
+					title: "DS Harness Remote（Remote）",
+					order: 33,
+					hint: "「Remote」（DS Harness Remote）这一行已从侧边栏隐藏（dsh-sidebar-row-hider）。点下面的按钮会先关掉设置，再打开它自己的面板；插件本身仍然启用。",
+					action: "打开 Remote 面板",
+					missing: "没找到侧边栏那个入口——插件可能被禁用或还没加载完，可去「插件」页的 DS Harness Remote 里查看。",
+					blocked: "设置没关掉，这次就没有打开面板（否则会变成一个关不掉的窗口）。请改用 侧栏「插件」→ DS Harness Remote →「查看」。",
+				},
+			},
+			{
+				// dsh-guizang-design — the 「歸藏设计」 global panel row
+				// (`sidebar.panellist`, id `guizang-design`, order 6). The package ships
+				// no host half and no Config schema, so it has no switch of its own.
+				// Hiding the row hides the studio page with it: the page itself only
+				// lives behind `main` keyed `guizang-design`, and that key can only be
+				// selected from this row. Remove this entry to get it back.
+				key: "guizang-design",
+				label: "歸藏设计",
+				altLabels: ["Guizang Design"],
+				hideWrapper: true,
+			},
+			{
+				// @deepseek-ai/dsh-experimental-client-ui-forge — the 「代码评审」 row
+				// (`sidebar.panellist`, label key `reviewPage.panel`). Forge exposes
+				// many tuning options but none of them hides this row.
+				// Same trade-off: the review page is reachable only from the row.
+				key: "forge-review",
+				label: "代码评审",
+				altLabels: ["Code review", "Reviews"],
+				hideWrapper: true,
+			},
+		]);
+
+		/**
+		 * Extra DOM regions hidden by raw CSS selector — for panels that are not a
+		 * button with an accessible-name label, so `ROWS` cannot express them.
+		 *
+		 * Only hide something here after checking that its plugin offers no config
+		 * switch of its own (Config schema / settings section). The goal is always
+		 * "hide the surface, keep the feature".
+		 */
+		const HIDDEN_SELECTORS = [
+			{
+				// dsh-plugin-toolkit 0.20.x — the 「插件体检」dock under the conversation
+				// input (`conversation.input.dock`, registered unconditionally in its
+				// client apply; host apply has no options and the bundle ships no
+				// Config schema, so there is nothing to switch off).
+				// Its own class names are hand-written `tk-*`, not CSS-module hashes,
+				// so this selector survives toolkit upgrades.
+				// Hiding the dock leaves the feature intact: the same panel is still a
+				// right-pane tab (sidebar.right.pane.tab + the tab type), and the host
+				// endpoints (/toolkit/check, /toolkit/report) are untouched.
+				selector: "section.tk-dock",
+			},
+		];
+
+		/** Style element id, so a plugin reload replaces instead of stacking rules. */
+		const STYLE_ID = "dsh-sidebar-row-hider";
+
+		/** Quote a value as a CSS attribute-selector string literal. */
+		/** @param {unknown} value */
+		function cssString(value) {
+			return '"' + String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+		}
+
+		/** Every label this row answers to, primary first. */
+		/** @param {SidebarRow} row @returns {string[]} */
+		function labelsOf(row) {
+			return /** @type {string[]} */ ([row.label].concat(row.altLabels ?? []).filter((label) => typeof label === "string" && label !== ""));
+		}
+
+		/** Build the stylesheet text: label rules for rows, raw rules for regions. */
+		function buildCss() {
+			/** @type {string[]} */
+			const rules = [];
+			/** @type {string[]} */
+			const selectors = [];
+			for (const row of ROWS) {
+				// Rows whose control is not a labelled button carry their own wrapped
+				// selector; hiding the wrapper is what actually removes the row.
+				if (typeof row.hideSelector === "string" && row.hideSelector !== "") {
+					rules.push(row.hideSelector + "{display:none!important}");
+					continue;
+				}
+				for (const label of labelsOf(row)) {
+					selectors.push("button[aria-label=" + cssString(label) + "]");
+					// Global panel rows sit inside a wrapper element that also holds the
+					// row's unpin control, so hiding only the button would leave an empty
+					// strip behind. Hide that wrapper too — but only a `div` whose DIRECT
+					// child is the row button, because in older layouts the button's parent
+					// is the whole `nav` panel list.
+					if (row.hideWrapper === true) {
+						rules.push(
+							"div:has(> button[aria-label=" + cssString(label) + "]){display:none!important}",
+						);
+					}
+				}
+			}
+			if (selectors.length > 0) rules.push(selectors.join(",\n") + "{display:none!important}");
+			for (const region of HIDDEN_SELECTORS) {
+				if (typeof region?.selector === "string" && region.selector !== "") {
+					rules.push(region.selector + "{display:none!important}");
+				}
+			}
+			return rules.join("\n");
+		}
+
+		/** Find the hidden row's control (it stays mounted, only display:none). */
+		/** @param {SidebarRow} row @returns {HTMLElement | null} */
+		function rowButton(row) {
+			if (typeof row.clickSelector === "string" && row.clickSelector !== "") {
+				return /** @type {HTMLElement | null} */ (document.querySelector(row.clickSelector));
+			}
+			for (const label of labelsOf(row)) {
+				const found = /** @type {HTMLElement | null} */ (document.querySelector("button[aria-label=" + cssString(label) + "]"));
+				if (found !== null) return found;
+			}
+			return null;
+		}
+
+		/** Upper bound (frames) on waiting for the Settings dialog to leave the DOM. */
+		const DISMISS_FRAMES = 40;
+
+		/**
+		 * Dismiss the modal that hosts `element`.
+		 *
+		 * Why this is not optional: the UI primitives layer modals, and a modal whose
+		 * opener sits behind another modal cannot dismiss itself — its ✕, Esc and
+		 * backdrop handlers are suppressed as background-layer actions. Opening the
+		 * hidden row straight from a Settings section therefore produced a panel that
+		 * could be opened but never closed (observed 2026-11-07). Dismissing Settings
+		 * first leaves our target as the only layer, so its own dismissal works.
+		 *
+		 * @param {HTMLElement | null | undefined} element Element inside the hosting dialog (the button that was clicked).
+		 * @returns The dialog element being dismissed, or null when none was found.
+		 */
+		function dismissHostingDialog(element) {
+			const dialog = element?.closest?.('[role="dialog"]') ?? null;
+			if (dialog === null) return null;
+			const close = /** @type {HTMLElement | null} */ (dialog.querySelector('button[aria-label="关闭"], button[aria-label="Close"]'));
+			if (close !== null) {
+				close.click();
+				return dialog;
+			}
+			document.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true }),
+			);
+			return dialog;
+		}
+
+		/**
+		 * The single Settings tab that hosts every hidden row's card.
+		 *
+		 * One tab per hidden row made the Settings sidebar longer than the sidebar it
+		 * was supposed to clean up, so all cards live here; each card still forwards a
+		 * click to its own row, so no panel becomes unreachable.
+		 */
+		const SECTION = { label: "远程控制", order: 32 };
+
+		/**
+		 * One card inside the shared Settings tab: reopens a hidden row's own panel.
+		 * @param {{row: RowWithSettings}} props Row configuration (`settings.title` / `hint` / `action` / `missing`).
+		 */
+		function RowCard(props) {
+			const [problem, setProblem] = React.useState(/** @type {string | null} */ (null));
+			const open = (/** @type {import('react').MouseEvent<HTMLButtonElement>} */ event) => {
+				const found = rowButton(props.row);
+				if (found === null) {
+					setProblem(props.row.settings.missing);
+					return;
+				}
+				setProblem(null);
+				const dialog = dismissHostingDialog(event?.currentTarget ?? null);
+				// Forward the click only once the dialog is gone: clicking while it is
+				// still mounted rebuilds the stacked-layer bug. Frames, not a fixed
+				// timeout, so a slow close cannot race us either way.
+				let frames = 0;
+				const forward = () => {
+					if (dialog !== null && document.body.contains(dialog)) {
+						if (frames >= DISMISS_FRAMES) {
+							// Never open a panel that would be unclosable: bail out and ask for
+							// a manual close instead.
+							setProblem(props.row.settings.blocked);
+							return;
+						}
+						frames += 1;
+						window.requestAnimationFrame(forward);
+						return;
+					}
+					found.click();
+				};
+				window.requestAnimationFrame(forward);
+			};
+			return h(
+				"div",
+				{ style: { display: "flex", flexDirection: "column", gap: "8px", maxWidth: "560px" } },
+				h("strong", { style: { fontSize: "14px" } }, props.row.settings.title),
+				h("p", { style: { margin: 0, color: "var(--dsw-alias-label-secondary)", lineHeight: "22px" } }, props.row.settings.hint),
+				h(
+					"div",
+					null,
+					h(
+						"button",
+						{
+							type: "button",
+							"aria-label": props.row.settings.action,
+							"data-dsh-row-hider": props.row.key ?? props.row.label ?? props.row.settings.label,
+							onClick: open,
+							style: {
+								padding: "6px 14px",
+								borderRadius: "var(--dsw-radius-md)",
+								border: "1px solid var(--dsw-alias-border-l3)",
+								background: "var(--dsw-alias-button-elevated-fill)",
+								color: "var(--dsw-alias-label-primary)",
+								cursor: "pointer",
+							},
+						},
+						props.row.settings.action,
+					),
+				),
+				problem === null
+					? null
+					: h("p", { style: { margin: 0, color: "var(--dsw-alias-state-business-primary)" } }, problem),
+			);
+		}
+
+		/**
+		 * All hidden-row cards, separated by a hairline.
+		 * @param {{rows: RowWithSettings[]}} props `rows` — every configuration carrying a `settings` block.
+		 */
+		function RowsSection(props) {
+			/** @type {import('react').ReactNode[]} */
+			const children = [];
+			props.rows.forEach((row, index) => {
+				const key = row.key ?? row.label ?? String(index);
+				if (index > 0) {
+					children.push(
+						h("div", { key: key + "-sep", style: { borderTop: "1px solid var(--dsw-alias-border-l2)" } }),
+					);
+				}
+				children.push(h(RowCard, { key, row }));
+			});
+			return h("div", { style: { display: "flex", flexDirection: "column", gap: "18px" } }, children);
+		}
+
+		/**
+		 * Mount the stylesheet and the Settings shortcuts.
+		 * @param {SidebarContext} ctx Plugin context; effects remove both on unload.
+		 */
+		function apply(ctx) {
+			if (typeof document === "undefined") return;
+
+			const css = buildCss();
+			if (css !== "") {
+				let el = document.getElementById(STYLE_ID);
+				if (el === null) {
+					el = document.createElement("style");
+					el.id = STYLE_ID;
+					el.dataset.plugin = "dsh-sidebar-row-hider";
+					document.head.appendChild(el);
+				}
+				el.textContent = css;
+				ctx.effect(() => () => {
+					el.remove();
+				}, "dsh-sidebar-row-hider: hidden sidebar rows");
+			}
+
+			const slots = /** @type {SlotRegistry | undefined} */ (ctx.get("slots"));
+			if (slots === undefined) return;
+			const withSettings = /** @type {RowWithSettings[]} */ (ROWS.filter((row) => row.settings !== undefined));
+			if (withSettings.length === 0) return;
+			ctx.effect(
+				() =>
+					slots.inject("settings.section", () =>
+						slots.register(
+							{ name: "settings.section", id: "sidebar-row-hider", order: SECTION.order, label: SECTION.label },
+							() => h(RowsSection, { rows: withSettings }),
+						),
+					),
+				"dsh-sidebar-row-hider: settings section",
+			);
+		}
+
+		exports.apply = apply;
+		exports.inject = ["slots"];
