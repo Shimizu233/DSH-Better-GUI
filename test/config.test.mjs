@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { MODULE_IDS, readModuleEnabled } = await import('../dist/config.js');
+const { MODULE_IDS, readModuleEnabled, readSidebarVisibility } = await import('../dist/config.js');
 
 test('all modules are disabled by default', () => {
   for (const id of MODULE_IDS) assert.equal(readModuleEnabled({}, id), false);
@@ -23,4 +23,22 @@ test('volatile module containers are readable', () => {
   };
   assert.equal(readModuleEnabled(config, 'sidebarRowHider'), true);
   assert.equal(readModuleEnabled(config, 'workspaceOpenDir'), false);
+});
+
+test('sidebar rows retain their legacy visibility defaults', () => {
+  assert.deepEqual(readSidebarVisibility({}), {
+    agentsAnywhere: true,
+    remote: true,
+    guizangDesign: true,
+    forgeReview: true,
+    toolkitDock: true,
+  });
+});
+
+test('sidebar row switches are independently readable', () => {
+  const config = { modules: { sidebarRowHider: { remote: false, toolkitDock: false } } };
+  const visibility = readSidebarVisibility(config);
+  assert.equal(visibility.remote, false);
+  assert.equal(visibility.toolkitDock, false);
+  assert.equal(visibility.agentsAnywhere, true);
 });

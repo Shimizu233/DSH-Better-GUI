@@ -21,6 +21,23 @@
 
 各模块使用独立配置与生命周期；关闭一个模块时，只撤销该模块的路由、事件、样式、计时器或插槽。
 
+### 侧栏隐藏扩展 API
+
+其他浏览器插件可以在自己的 Client 工厂中取得 dbg 模块，并注册一条额外的 CSS 选择器：
+
+```js
+const dbg = require('dsh-better-gui/client')
+const unregister = dbg.registerSidebarRule({
+  key: 'my-sidebar-row',
+  selector: 'button[aria-label="My panel"]',
+})
+
+// 在调用方自己的卸载清理中执行；重复调用是幂等的。
+unregister()
+```
+
+`key` 必须唯一，`selector` 必须是单个 CSS 选择器。规则只在 dbg 的侧栏隐藏模块启用时生效，注册方与 dbg 都可以安全回收它。
+
 ## 安装与构建
 
 ### Windows x64

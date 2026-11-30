@@ -1,7 +1,8 @@
 		import * as React from "react";
+		import type { EffectContext } from "../contracts";
 		const h = React.createElement;
 
-		interface RowSettings {
+		export interface RowSettings {
 			label: string;
 			title: string;
 			order: number;
@@ -11,7 +12,7 @@
 			blocked: string;
 		}
 
-		interface SidebarRow {
+		export interface SidebarRow {
 			key?: string;
 			label?: string;
 			altLabels?: string[];
@@ -21,17 +22,28 @@
 			settings?: RowSettings;
 		}
 
-		type RowWithSettings = SidebarRow & {settings: RowSettings};
+		export type RowWithSettings = SidebarRow & {settings: RowSettings};
 
-		interface SlotRegistry {
-			inject(name: string, callback: () => () => void): () => void;
-			register(options: {name: string; id: string; order?: number; label?: string}, component: () => unknown): () => void;
+		export interface SidebarVisibility {
+			agentsAnywhere: boolean;
+			remote: boolean;
+			guizangDesign: boolean;
+			forgeReview: boolean;
+			toolkitDock: boolean;
 		}
 
-		interface SidebarContext {
-			effect(callback: () => void | (() => void), description?: string): void;
-			get(key: string): unknown;
+		export interface ExternalSidebarRule {
+			key: string;
+			selector: string;
 		}
+
+		export const DEFAULT_SIDEBAR_VISIBILITY: SidebarVisibility = {
+			agentsAnywhere: true,
+			remote: true,
+			guizangDesign: true,
+			forgeReview: true,
+			toolkitDock: true,
+		};
 
 		// ─────────────────────────────────────────────────────────────────────────
 		// dsh-sidebar-row-hider — hide sidebar rows by their accessible label, and
@@ -70,7 +82,7 @@
 		 * forwards a click to the hidden row (only for rows whose panel would
 		 * otherwise be unreachable).
 		 */
-		const ROWS: SidebarRow[] = [
+		export const SIDEBAR_ROWS: SidebarRow[] = [
 			{
 				key: "agents-anywhere",
 				label: "远程控制",
@@ -83,7 +95,7 @@
 					label: "远程控制",
 					title: "Agents Anywhere（远程控制）",
 					order: 32,
-					hint: "这一行已从侧边栏隐藏（dsh-sidebar-row-hider）。点下面的按钮会先关掉设置，再打开插件自己的面板（这样面板的关闭键才有用）；插件本身仍然启用。",
+					hint: "这一行已从侧边栏隐藏（Better GUI）。点下面的按钮会先关掉设置，再打开插件自己的面板（这样面板的关闭键才有用）；插件本身仍然启用。",
 					action: "打开远程控制面板",
 					missing: "没找到侧边栏那一行——插件可能被禁用或还没加载完，可去「插件」页的「远程控制」里查看。",
 					blocked: "设置没关掉，这次就没有打开面板（否则会变成一个关不掉的窗口）。请改用 侧栏「插件」→ 远程控制 →「查看」→「打开面板」。",
@@ -104,7 +116,7 @@
 					label: "Remote",
 					title: "DS Harness Remote（Remote）",
 					order: 33,
-					hint: "「Remote」（DS Harness Remote）这一行已从侧边栏隐藏（dsh-sidebar-row-hider）。点下面的按钮会先关掉设置，再打开它自己的面板；插件本身仍然启用。",
+					hint: "「Remote」（DS Harness Remote）这一行已从侧边栏隐藏（Better GUI）。点下面的按钮会先关掉设置，再打开它自己的面板；插件本身仍然启用。",
 					action: "打开 Remote 面板",
 					missing: "没找到侧边栏那个入口——插件可能被禁用或还没加载完，可去「插件」页的 DS Harness Remote 里查看。",
 					blocked: "设置没关掉，这次就没有打开面板（否则会变成一个关不掉的窗口）。请改用 侧栏「插件」→ DS Harness Remote →「查看」。",
@@ -142,7 +154,7 @@
 		 * switch of its own (Config schema / settings section). The goal is always
 		 * "hide the surface, keep the feature".
 		 */
-		const HIDDEN_SELECTORS = [
+		export const HIDDEN_SELECTORS = [
 			{
 				// dsh-plugin-toolkit 0.20.x — the 「插件体检」dock under the conversation
 				// input (`conversation.input.dock`, registered unconditionally in its
@@ -158,7 +170,33 @@
 		];
 
 		/** Style element id, so a plugin reload replaces instead of stacking rules. */
-		const STYLE_ID = "dsh-sidebar-row-hider";
+		const STYLE_ID = "dsh-better-gui-sidebar";
+		const externalRules = new Map<string, ExternalSidebarRule>();
+		const externalListeners = new Set<() => void>();
+
+		/** Register an additional selector and return its idempotent disposer. */
+		export function registerSidebarRule(rule: ExternalSidebarRule): () => void {
+			const key = rule.key.trim();
+			const selector = rule.selector.trim();
+			if (key === "" || selector === "") throw new Error("Sidebar rules need a non-empty key and selector");
+			if (/[{}]/.test(selector)) throw new Error("Sidebar rule selector cannot contain CSS block delimiters");
+			if (externalRules.has(key)) throw new Error(`Duplicate sidebar rule: ${key}`);
+			externalRules.set(key, { key, selector });
+			for (const listener of externalListeners) listener();
+			let active = true;
+			return () => {
+				if (!active) return;
+				active = false;
+				if (externalRules.delete(key)) {
+					for (const listener of externalListeners) listener();
+				}
+			};
+		}
+
+		function subscribeExternalRules(listener: () => void): () => void {
+			externalListeners.add(listener);
+			return () => { externalListeners.delete(listener); };
+		}
 
 		/** Quote a value as a CSS attribute-selector string literal. */
 		function cssString(value: unknown): string {
@@ -171,10 +209,13 @@
 		}
 
 		/** Build the stylesheet text: label rules for rows, raw rules for regions. */
-		function buildCss(): string {
+		export function buildSidebarCss(
+			rows: SidebarRow[] = SIDEBAR_ROWS,
+			regions: {selector: string}[] = HIDDEN_SELECTORS,
+		): string {
 			const rules: string[] = [];
 			const selectors: string[] = [];
-			for (const row of ROWS) {
+			for (const row of rows) {
 				// Rows whose control is not a labelled button carry their own wrapped
 				// selector; hiding the wrapper is what actually removes the row.
 				if (typeof row.hideSelector === "string" && row.hideSelector !== "") {
@@ -196,12 +237,25 @@
 				}
 			}
 			if (selectors.length > 0) rules.push(selectors.join(",\n") + "{display:none!important}");
-			for (const region of HIDDEN_SELECTORS) {
+			for (const region of regions) {
 				if (typeof region?.selector === "string" && region.selector !== "") {
 					rules.push(region.selector + "{display:none!important}");
 				}
 			}
+			for (const rule of externalRules.values()) {
+				rules.push(rule.selector + "{display:none!important}");
+			}
 			return rules.join("\n");
+		}
+
+		function visibilityKey(row: SidebarRow): keyof SidebarVisibility | undefined {
+			switch (row.key) {
+				case "agents-anywhere": return "agentsAnywhere";
+				case "remote": return "remote";
+				case "guizang-design": return "guizangDesign";
+				case "forge-review": return "forgeReview";
+				default: return undefined;
+			}
 		}
 
 		/** Find the hidden row's control (it stays mounted, only display:none). */
@@ -245,15 +299,6 @@
 			);
 			return dialog;
 		}
-
-		/**
-		 * The single Settings tab that hosts every hidden row's card.
-		 *
-		 * One tab per hidden row made the Settings sidebar longer than the sidebar it
-		 * was supposed to clean up, so all cards live here; each card still forwards a
-		 * click to its own row, so no panel becomes unreachable.
-		 */
-		const SECTION = { label: "远程控制", order: 32 };
 
 		/**
 		 * One card inside the shared Settings tab: reopens a hidden row's own panel.
@@ -326,7 +371,7 @@
 		 * All hidden-row cards, separated by a hairline.
 		 * @param props `rows` — every configuration carrying a `settings` block.
 		 */
-		function RowsSection(props: {rows: RowWithSettings[]}) {
+		export function RowsSection(props: {rows: RowWithSettings[]}) {
 			const children: React.ReactNode[] = [];
 			props.rows.forEach((row, index) => {
 				const key = row.key ?? row.label ?? String(index);
@@ -341,41 +386,53 @@
 		}
 
 		/**
-		 * Mount the stylesheet and the Settings shortcuts.
-		 * @param ctx Plugin context; effects remove both on unload.
+		 * Reopen the original controls for currently hidden rows.
 		 */
-		export function apply(ctx: SidebarContext): void {
-			if (typeof document === "undefined") return;
+		export function SidebarShortcuts(props: {visibility: SidebarVisibility}) {
+			const rows = SIDEBAR_ROWS.filter(row => {
+				const key = visibilityKey(row);
+				return row.settings !== undefined && key !== undefined && props.visibility[key];
+			}) as RowWithSettings[];
+			return h(RowsSection, { rows });
+		}
 
-			const css = buildCss();
-			if (css !== "") {
-				let el = document.getElementById(STYLE_ID);
+		/** Mount only the stylesheet; the shared dbg page owns every Settings control. */
+		export function mountSidebar(
+			visibility: SidebarVisibility = DEFAULT_SIDEBAR_VISIBILITY,
+		): () => void {
+			if (typeof document === "undefined") return () => {};
+
+			const render = () => {
+				const rows = SIDEBAR_ROWS.filter(row => {
+					const key = visibilityKey(row);
+					return key !== undefined && visibility[key];
+				});
+				const regions = visibility.toolkitDock ? HIDDEN_SELECTORS : [];
+				const css = buildSidebarCss(rows, regions);
+				let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+				if (css === "") {
+					el?.remove();
+					return;
+				}
 				if (el === null) {
 					el = document.createElement("style");
 					el.id = STYLE_ID;
-					el.dataset.plugin = "dsh-sidebar-row-hider";
+					el.dataset.plugin = "dsh-better-gui";
 					document.head.appendChild(el);
 				}
 				el.textContent = css;
-				ctx.effect(() => () => {
-					el.remove();
-				}, "dsh-sidebar-row-hider: hidden sidebar rows");
-			}
-
-			const slots = ctx.get("slots") as SlotRegistry | undefined;
-			if (slots === undefined) return;
-			const withSettings = ROWS.filter((row) => row.settings !== undefined) as RowWithSettings[];
-			if (withSettings.length === 0) return;
-			ctx.effect(
-				() =>
-					slots.inject("settings.section", () =>
-						slots.register(
-							{ name: "settings.section", id: "sidebar-row-hider", order: SECTION.order, label: SECTION.label },
-							() => h(RowsSection, { rows: withSettings }),
-						),
-					),
-				"dsh-sidebar-row-hider: settings section",
-			);
+			};
+			render();
+			const unsubscribe = subscribeExternalRules(render);
+			return () => {
+				unsubscribe();
+				document.getElementById(STYLE_ID)?.remove();
+			};
 		}
 
-		export const inject = ["slots"];
+		export function apply(
+			ctx: EffectContext,
+			visibility: SidebarVisibility = DEFAULT_SIDEBAR_VISIBILITY,
+		): void {
+			ctx.effect(() => mountSidebar(visibility), "dsh-better-gui: sidebar row visibility");
+		}

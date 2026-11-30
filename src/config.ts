@@ -12,12 +12,32 @@ export const MODULE_IDS = [
 
 export type ModuleId = typeof MODULE_IDS[number];
 
+export const SIDEBAR_ROW_KEYS = [
+  'agentsAnywhere',
+  'remote',
+  'guizangDesign',
+  'forgeReview',
+  'toolkitDock',
+] as const;
+
+export type SidebarRowKey = typeof SIDEBAR_ROW_KEYS[number];
+export type SidebarVisibility = Record<SidebarRowKey, boolean>;
+
 export interface ModuleSwitchConfig {
   enabled: boolean;
 }
 
 const moduleSwitch = z.object({
   enabled: z.boolean().default(false),
+}).default({}).volatile();
+
+const sidebarModuleSwitch = z.object({
+  enabled: z.boolean().default(false),
+  agentsAnywhere: z.boolean().default(true),
+  remote: z.boolean().default(true),
+  guizangDesign: z.boolean().default(true),
+  forgeReview: z.boolean().default(true),
+  toolkitDock: z.boolean().default(true),
 }).default({}).volatile();
 
 /** Loader and the settings form share this schema. Every module starts disabled. */
@@ -28,7 +48,7 @@ export const Config = z.object({
     modeSwitch: moduleSwitch,
     noAuth: moduleSwitch,
     derivedPresets: moduleSwitch,
-    sidebarRowHider: moduleSwitch,
+    sidebarRowHider: sidebarModuleSwitch,
     workspaceOpenDir: moduleSwitch,
   }).default({}),
 });
@@ -56,4 +76,13 @@ export function readModuleEnabled(config: ModuleContainer | undefined, id: Modul
   const modules = unwrap(config?.modules);
   const module = unwrap(modules?.[id]);
   return module?.enabled === true;
+}
+
+/** Read the five built-in sidebar switches, preserving their legacy defaults. */
+export function readSidebarVisibility(config: ModuleContainer | undefined): SidebarVisibility {
+  const modules = unwrap(config?.modules);
+  const source = unwrap(modules?.sidebarRowHider) as Partial<SidebarVisibility> | undefined;
+  return Object.fromEntries(
+    SIDEBAR_ROW_KEYS.map(key => [key, source?.[key] !== false]),
+  ) as SidebarVisibility;
 }
