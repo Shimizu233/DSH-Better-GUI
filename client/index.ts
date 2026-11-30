@@ -8,6 +8,7 @@ import {
 } from './modules/sidebar-row-hider';
 import { dictionaries, SettingsPage, type BetterGuiConfig, type Translate } from './settings';
 import { mountWorkspace, type WorkspaceClientContext } from './modules/workspace-open-dir';
+import { mountNekoHero } from './modules/neko-hero';
 
 export { registerSidebarRule } from './modules/sidebar-row-hider';
 export type { ExternalSidebarRule } from './modules/sidebar-row-hider';
@@ -45,6 +46,13 @@ export function apply(ctx: ClientContext): void {
     value => value?.modules.workspaceOpenDir?.enabled === true ? {} : null,
     () => mountWorkspace(ctx as WorkspaceClientContext),
     'dsh-better-gui: workspace module lifecycle',
+  );
+  watchModule(
+    ctx,
+    form,
+    value => value?.modules.nekoHero?.enabled === true ? {} : null,
+    () => mountNekoHero(),
+    'dsh-better-gui: neko hero lifecycle',
   );
   ctx.effect(() => slots.inject('settings.section', () => slots.register({
     name: 'settings.section',

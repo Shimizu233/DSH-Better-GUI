@@ -103,7 +103,7 @@ test('neko Host uses an isolated DSH_HOME and preserves JSON and backup semantic
   try {
     const {ctx, routes, effects} = createHostContext();
     host.apply(ctx);
-    assert.equal(routes[0].path, '/neko-hero-api');
+    assert.equal(routes[0].path, '/dsh-better-gui/neko-hero');
 
     const initial = await invoke(routes[0].handler);
     assert.equal(initial.status, 200);
@@ -129,6 +129,23 @@ test('neko Host uses an isolated DSH_HOME and preserves JSON and backup semantic
 
     assert.equal((await invoke(routes[0].handler, {hostName: 'example.com'})).status, 403);
     assert.equal((await invoke(routes[0].handler, {method: 'POST', body: '{bad'})).status, 400);
+    for (const dispose of effects) dispose();
+  } finally {
+    if (previousHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousHome;
+    rmSync(temp, {recursive: true, force: true});
+  }
+});
+
+test('neko Host returns 404 without touching disk while disabled', async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'dbg-neko-disabled-'));
+  const previousHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = temp;
+  try {
+    const {ctx, routes, effects} = createHostContext();
+    host.apply(ctx, () => false);
+    const result = await invoke(routes[0].handler);
+    assert.equal(result.status, 404);
     for (const dispose of effects) dispose();
   } finally {
     if (previousHome === undefined) delete process.env.DSH_HOME;

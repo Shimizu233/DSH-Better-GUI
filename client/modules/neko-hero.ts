@@ -1,5 +1,5 @@
     import * as React from 'react'
-    import type { EffectContext, SlotRegistry } from '../contracts'
+    import type { EffectContext } from '../contracts'
     const h = React.createElement
 
     export interface HeroAppearance {
@@ -27,9 +27,9 @@
     }
 
     /** 与宿主半边一致的偏好路由。 */
-    const API = '/neko-hero-api'
+    const API = '/dsh-better-gui/neko-hero'
     /** 本包的插件标识，写进自己那张 style 标签便于排查。 */
-    const PLUGIN = '@local/dsh-neko-hero'
+    const PLUGIN = 'dsh-better-gui'
 
     /** 客户端镜像的默认值，必须与 index.js 的 DEFAULTS 一致。 */
     const DEFAULTS: HeroAppearance = { badgeText: '猫娘版', badgeSize: 12, headlineText: '', headlineSize: 30 }
@@ -767,7 +767,7 @@
     }
 
     /** 设置页：角标文案 / 角标字号 / 首页标题 / 标题字号 / 恢复默认。 */
-    function NekoHeroSection() {
+    export function NekoHeroSection() {
       const [snap, setSnap] = React.useState({ ...state })
 
       React.useEffect(() => {
@@ -977,17 +977,17 @@
           h(
             'span',
             { className: 'nk-hint' },
-            '角标与标题设置存在 ~/.dsh/neko-hero.json；自建预设存在本机浏览器，清站点数据会丢。',
+            '角标、标题、预设与轮播设置均保存在本机 ~/.dsh/neko-hero/，不会随插件发布。',
           ),
         ),
       )
     }
 
     /**
-     * 挂载皮肤与设置页。
-     * @param ctx 插件上下文。
+     * 挂载皮肤并读取本机偏好；返回完整清理函数。
      */
-    export function apply(ctx: EffectContext & {get: (key: string) => SlotRegistry | undefined}): void {
+    export function mountNekoHero(): () => void {
+      if (typeof document === 'undefined') return () => {}
       // 界面样式（静态）与皮肤（随偏好变化）分开两张表，避免拖动滑杆时反复重写界面 CSS。
       uiEl = document.createElement('style')
       uiEl.dataset.plugin = PLUGIN
@@ -1005,7 +1005,7 @@
       typeEl.dataset.pluginSkin = 'hero-typed'
       document.head.appendChild(typeEl)
 
-      ctx.effect(() => () => {
+      const dispose = () => {
         if (saveTimer !== 0) {
           clearTimeout(saveTimer)
           saveTimer = 0
@@ -1017,26 +1017,22 @@
         uiEl = null
         skinEl = null
         typeEl = null
-      })
+      }
 
       // 先用默认值把「猫娘版」立刻铺上，再异步用已保存的偏好覆盖，
       // 这样即使宿主路由慢一拍，界面也不会先闪回系统原文。
       applySkin()
       syncHeadline()
       void load()
-
-      const slots = ctx.get('slots')
-      if (slots === undefined) return
-      slots.inject('settings.section', () =>
-        slots.register(
-          { name: 'settings.section', id: 'neko-hero', order: 70, label: '猫猫标题' },
-          () => h(NekoHeroSection),
-        ),
-      )
+      return dispose
     }
 
-    // 等 slots 服务就位再 apply：本包的样式与设置页都依赖它。
-    export const inject = ['slots']
+    export function apply(ctx: EffectContext): void {
+      ctx.effect(() => mountNekoHero(), 'dsh-better-gui: neko hero lifecycle')
+    }
+
+    // The unified dbg entry owns service injection.
+    export const inject: string[] = []
     // 纯函数与预设读写暴露给 node --test 做回归（宿主不消费）。
     export const __test = {
       buildSkin,

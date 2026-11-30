@@ -19,6 +19,7 @@ function createForm() {
           forgeReview: true,
           toolkitDock: true,
         },
+        nekoHero: {enabled: true},
       },
     },
   };
@@ -59,6 +60,7 @@ test('dbg mounts one unified settings section with seven modules', async () => {
   assert.equal(panel.queryAll('[data-dbg-module]').length, 7);
   assert.match(panel.text(), /Sidebar row visibility/);
   assert.match(panel.text(), /Not migrated/);
+  assert.match(panel.text(), /角标文案/);
   assert.ok(document.getElementById('dsh-better-gui-sidebar'));
 
   await panel.click('[data-dbg-sidebar-row="remote"]');
@@ -76,6 +78,14 @@ test('dbg mounts one unified settings section with seven modules', async () => {
     value: false,
   });
   assert.equal(document.getElementById('dsh-better-gui-sidebar'), null);
+
+  await panel.click('[data-dbg-switch="nekoHero"]');
+  assert.deepEqual(form.writes[2][0], {
+    op: 'set',
+    path: ['modules', 'nekoHero', 'enabled'],
+    value: false,
+  });
+  assert.equal(document.querySelector('[data-plugin-skin="hero"]'), null);
 
   await panel.unmount();
 });

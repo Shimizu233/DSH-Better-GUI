@@ -16,7 +16,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 
 /** 同源路由前缀；浏览器半边用同一个常量。 */
-const ROUTE = '/neko-hero-api'
+const ROUTE = '/dsh-better-gui/neko-hero'
 
 interface HeroState {
   badgeText: string
@@ -376,12 +376,22 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
  * 挂载路由；webServer 缺失或稍后到位都由 ctx.inject 负责，不构成硬依赖。
  * @param ctx 插件上下文。
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, isEnabled: () => boolean = () => true): void {
   ctx.inject(['webServer'], (child) => {
     const webServer = child.get('webServer') as {register: (route: {kind: string, path: string, handler: typeof handle}) => unknown} | undefined
     if (webServer === undefined) return
     child.effect(() => {
-      const registration = webServer.register({ kind: 'exact', path: ROUTE, handler: handle })
+      const registration = webServer.register({
+        kind: 'exact',
+        path: ROUTE,
+        handler: async (req: IncomingMessage, res: ServerResponse) => {
+          if (!isEnabled()) {
+            sendJson(res, 404, {ok: false, error: 'neko module disabled'})
+            return
+          }
+          await handle(req, res)
+        },
+      })
       return () => {
         if (typeof registration === 'function') registration()
       }
