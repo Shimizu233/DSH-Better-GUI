@@ -141,13 +141,13 @@ function wrapMethod(target: any, key: string, factory: (original: any) => any): 
  * @param pp 服务实例。
  * @param cfg 插件配置。
  */
-function installPermissionWraps(context: any, pp: any, cfg: AutoConfig) {
+function installPermissionWraps(context: any, pp: any, cfg: AutoConfig, isEnabled: () => boolean = () => true) {
   context.effect(() => {
     const restores: Array<() => void> = []
 
     // 1. 新会话默认值。
     const restoreDefault = wrapMethod(pp, 'defaultSettings', (orig: any) => function defaultSettings() {
-      if (autoLive(pp)) return { defaultPreset: AUTO }
+      if (isEnabled() && autoLive(pp)) return { defaultPreset: AUTO }
       return orig()
     })
     if (restoreDefault !== undefined) restores.push(restoreDefault)
@@ -155,7 +155,7 @@ function installPermissionWraps(context: any, pp: any, cfg: AutoConfig) {
     // 2. 目录：让设置行列出并选中 Auto review。
     const restoreCatalog = wrapMethod(pp, 'catalog', (orig: any) => function catalog() {
       const base = orig()
-      if (!autoLive(pp)) return base
+      if (!isEnabled() || !autoLive(pp)) return base
       const options = Array.isArray(base.defaultOptions) ? base.defaultOptions : []
       const defaultOptions = options.some((option: any) => option && option.value === AUTO)
         ? options
@@ -168,7 +168,7 @@ function installPermissionWraps(context: any, pp: any, cfg: AutoConfig) {
     if (cfg.forceNewSessions) {
       try {
         context.on('session/created', (session: any) => {
-          if (!autoLive(pp)) return
+          if (!isEnabled() || !autoLive(pp)) return
           try {
             if (typeof pp.current === 'function' && pp.current(session) === AUTO) return
             pp.set(session, AUTO)
@@ -207,14 +207,14 @@ function installPermissionWraps(context: any, pp: any, cfg: AutoConfig) {
  * @param pp permissionPresets 服务实例。
  * @param cfg 插件配置。
  */
-function installSettingsWraps(context: any, settings: any, pp: any, cfg: AutoConfig) {
+function installSettingsWraps(context: any, settings: any, pp: any, cfg: AutoConfig, isEnabled: () => boolean = () => true) {
   context.effect(() => {
     const restores: Array<() => void> = []
 
     // 3. describe：permission 命名空间的当前默认值呈现为 auto。
     const restoreDescribe = wrapMethod(settings, 'describe', (orig: any) => function describe(options: any) {
       const rows = orig(options)
-      if (!Array.isArray(rows) || !autoLive(pp)) return rows
+      if (!Array.isArray(rows) || !isEnabled() || !autoLive(pp)) return rows
       let touched = false
       const next = rows.map((row) => {
         if (row === null || typeof row !== 'object' || row.ns !== 'permission') return row
@@ -227,7 +227,7 @@ function installSettingsWraps(context: any, settings: any, pp: any, cfg: AutoCon
 
     // 4. mutate：绝不把 'auto' 写进配置（宿主构造器只认具名 preset）。
     const restoreMutate = wrapMethod(settings, 'mutate', (orig: any) => async function mutate(ns: string, ops: any[], expectedRevision: any) {
-      if (ns !== 'permission' || !Array.isArray(ops)) return orig(ns, ops, expectedRevision)
+      if (!isEnabled() || ns !== 'permission' || !Array.isArray(ops)) return orig(ns, ops, expectedRevision)
       const safe = safePresetOf(pp, cfg)
       let touched = false
       const rewritten = []
@@ -309,39 +309,41 @@ function maybeWriteProbe(ctx: any) {
  * @param ctx 客户端/宿主 cordis 根上下文。
  * @param config 插件行配置。
  */
-export function apply(ctx: any, config: any) {
+export function apply(ctx: any, config: any, isEnabled: () => boolean = () => true) {
   const cfg = readConfig(config)
-  if (!cfg.enabled) {
+  if (!cfg.enabled || !isEnabled()) {
     ctx.logger?.info?.('auto-default: 已禁用（enabled: false）')
     return
   }
-  ctx.inject(['llm'], (llmCtx: any) => {
-    const llm = llmCtx.llm ?? llmCtx.get?.('llm')
-    if (llm === undefined || llm === null) {
-      llmCtx.logger?.warn?.('auto-default: 拿不到 llm 服务，评审模型覆盖未安装')
-      return
-    }
-    installReviewerModelOverride(llmCtx, llm, config)
-  })
-  ctx.inject(['settings'], (settingsCtx: any) => {
-    const settings = settingsCtx.settings ?? settingsCtx.get?.('settings')
-    if (typeof settings?.configure !== 'function') return
-    settingsCtx.effect(
-      () => settings.configure({ auto: false }, ctx.fiber),
-      'auto-default: custom settings presentation',
-    )
-  })
   ctx.inject(['permissionPresets'], (permissionCtx: any) => {
     const pp = permissionCtx.permissionPresets ?? permissionCtx.get?.('permissionPresets')
     if (pp === undefined || pp === null) {
       permissionCtx.logger?.warn?.('auto-default: 拿不到 permissionPresets 服务，未安装')
       return
     }
-    installPermissionWraps(permissionCtx, pp, cfg)
+    if (!autoLive(pp)) {
+      permissionCtx.logger?.info?.('auto-default: 官方自动审查前置不存在，本模块保持不生效')
+      return
+    }
+    installPermissionWraps(permissionCtx, pp, cfg, isEnabled)
     permissionCtx.inject(['settings'], (settingsCtx: any) => {
       const settings = settingsCtx.settings ?? settingsCtx.get?.('settings')
       if (settings === undefined || settings === null) return
-      installSettingsWraps(settingsCtx, settings, pp, cfg)
+      if (typeof settings.configure === 'function') {
+        settingsCtx.effect(
+          () => settings.configure({ auto: false }, ctx.fiber),
+          'auto-default: custom settings presentation',
+        )
+      }
+      installSettingsWraps(settingsCtx, settings, pp, cfg, isEnabled)
+    })
+    permissionCtx.inject(['llm'], (llmCtx: any) => {
+      const llm = llmCtx.llm ?? llmCtx.get?.('llm')
+      if (llm === undefined || llm === null) {
+        llmCtx.logger?.warn?.('auto-default: 拿不到 llm 服务，评审模型覆盖未安装')
+        return
+      }
+      installReviewerModelOverride(llmCtx, llm, config, isEnabled)
     })
     maybeWriteProbe(ctx)
   })

@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { ModuleId } from '../src/config.js';
 import type { ConfigForm, SettingsPathOp } from './contracts';
 import { NekoHeroSection } from './modules/neko-hero';
+import { AutoReviewSettings } from './modules/auto-default';
 import {
   DEFAULT_SIDEBAR_VISIBILITY,
   SidebarShortcuts,
@@ -15,6 +16,7 @@ interface ModuleSwitch {
 interface SidebarConfig extends ModuleSwitch, Partial<SidebarVisibility> {}
 
 export interface BetterGuiConfig {
+  review?: any;
   modules: Partial<Record<ModuleId, ModuleSwitch>> & {
     sidebarRowHider?: SidebarConfig;
   };
@@ -93,7 +95,7 @@ const MODULES: {id: ModuleId; title: string; description: string; ready: boolean
   { id: 'sidebarRowHider', title: 'sidebar.title', description: 'sidebar.description', ready: true },
   { id: 'workspaceOpenDir', title: 'workspace.title', description: 'workspace.description', ready: true },
   { id: 'nekoHero', title: 'neko.title', description: 'neko.description', ready: true },
-  { id: 'autoDefault', title: 'auto.title', description: 'auto.description', ready: false },
+  { id: 'autoDefault', title: 'auto.title', description: 'auto.description', ready: true },
   { id: 'modeSwitch', title: 'mode.title', description: 'mode.description', ready: false },
   { id: 'noAuth', title: 'noAuth.title', description: 'noAuth.description', ready: false },
   { id: 'derivedPresets', title: 'derived.title', description: 'derived.description', ready: false },
@@ -149,7 +151,12 @@ function Switch(props: {
   ><span className="dbg-switch__thumb" aria-hidden="true" /></button>;
 }
 
-export function SettingsPage({form, t}: {form: ConfigForm<BetterGuiConfig>; t: Translate}) {
+export function SettingsPage({form, t, autoT, remote}: {
+  form: ConfigForm<BetterGuiConfig>;
+  t: Translate;
+  autoT: Translate;
+  remote: any;
+}) {
   const [snapshot, setSnapshot] = React.useState(() => form.getSnapshot());
   const [pending, setPending] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
@@ -215,6 +222,7 @@ export function SettingsPage({form, t}: {form: ConfigForm<BetterGuiConfig>; t: T
           {enabled ? <SidebarShortcuts visibility={visibility} /> : null}
         </div> : null}
         {module.id === 'nekoHero' && enabled ? <NekoHeroSection /> : null}
+        {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} remote={remote} t={autoT} /> : null}
       </section>;
     })}
     <p className="dbg-status" aria-live="polite">

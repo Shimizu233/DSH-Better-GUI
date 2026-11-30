@@ -46,6 +46,7 @@ export interface ConfigForms {
 }
 
 export interface ClientContext extends EffectContext {
+  remote?: any;
   slots?: SlotRegistry;
   locale?: LocaleService;
   configForms?: ConfigForms;

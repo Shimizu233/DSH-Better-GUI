@@ -2,7 +2,7 @@ import z from '@deepseek-ai/schemastery'
 import { OFFICIAL_REVIEW_POLICY } from './review-policy.js'
 
 /** Reviewer settings are live-updatable without remounting the Host plugin. */
-const reviewerSchema = z.object({
+export const reviewerSchema = z.object({
   modelEnabled: z.boolean().default(false).description('Override the Auto review provider and model.'),
   provider: z.string().default('').description('Provider id used when the reviewer model override is enabled.'),
   model: z.string().default('').description('Model id used when the reviewer model override is enabled.'),

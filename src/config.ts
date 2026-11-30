@@ -1,4 +1,5 @@
 import z from '@deepseek-ai/schemastery';
+import { reviewerSchema } from './modules/auto-default/config.js';
 
 export const MODULE_IDS = [
   'autoDefault',
@@ -42,6 +43,7 @@ const sidebarModuleSwitch = z.object({
 
 /** Loader and the settings form share this schema. Every module starts disabled. */
 export const Config = z.object({
+  review: reviewerSchema,
   modules: z.object({
     autoDefault: moduleSwitch,
     nekoHero: moduleSwitch,

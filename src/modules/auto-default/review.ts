@@ -1,7 +1,7 @@
 import { readReviewSettings } from './config.js'
 
 /** Install only the reviewer-model override; every other LLM call passes through. */
-export function installReviewerModelOverride(context: any, llm: any, rootConfig: any) {
+export function installReviewerModelOverride(context: any, llm: any, rootConfig: any, isEnabled: () => boolean = () => true) {
   context.effect(() => {
     const previous = llm.stream
     if (typeof previous !== 'function') {
@@ -10,6 +10,7 @@ export function installReviewerModelOverride(context: any, llm: any, rootConfig:
     }
     const original = previous.bind(llm)
     llm.stream = function autoDefaultReviewModelStream(options: any) {
+      if (!isEnabled()) return original(options)
       if (options?.purpose !== 'auto-review') return original(options)
       const settings = readReviewSettings(rootConfig)
       if (!settings.modelEnabled && !settings.effortEnabled && !settings.promptEnabled) return original(options)
