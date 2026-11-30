@@ -1,41 +1,37 @@
-		const React = require("react");
+		import * as React from "react";
 		const h = React.createElement;
 
-		/**
-		 * @typedef {Object} RowSettings
-		 * @property {string} label
-		 * @property {string} title
-		 * @property {number} order
-		 * @property {string} hint
-		 * @property {string} action
-		 * @property {string} missing
-		 * @property {string} blocked
-		 */
+		interface RowSettings {
+			label: string;
+			title: string;
+			order: number;
+			hint: string;
+			action: string;
+			missing: string;
+			blocked: string;
+		}
 
-		/**
-		 * @typedef {Object} SidebarRow
-		 * @property {string} [key]
-		 * @property {string} [label]
-		 * @property {string[]} [altLabels]
-		 * @property {string} [hideSelector]
-		 * @property {string} [clickSelector]
-		 * @property {boolean} [hideWrapper]
-		 * @property {RowSettings} [settings]
-		 */
+		interface SidebarRow {
+			key?: string;
+			label?: string;
+			altLabels?: string[];
+			hideSelector?: string;
+			clickSelector?: string;
+			hideWrapper?: boolean;
+			settings?: RowSettings;
+		}
 
-		/** @typedef {SidebarRow & {settings: RowSettings}} RowWithSettings */
+		type RowWithSettings = SidebarRow & {settings: RowSettings};
 
-		/**
-		 * @typedef {Object} SlotRegistry
-		 * @property {(name: string, callback: () => () => void) => () => void} inject
-		 * @property {(options: {name: string, id: string, order?: number, label?: string}, component: () => unknown) => () => void} register
-		 */
+		interface SlotRegistry {
+			inject(name: string, callback: () => () => void): () => void;
+			register(options: {name: string; id: string; order?: number; label?: string}, component: () => unknown): () => void;
+		}
 
-		/**
-		 * @typedef {Object} SidebarContext
-		 * @property {(callback: () => void | (() => void), description?: string) => void} effect
-		 * @property {(key: string) => unknown} get
-		 */
+		interface SidebarContext {
+			effect(callback: () => void | (() => void), description?: string): void;
+			get(key: string): unknown;
+		}
 
 		// ─────────────────────────────────────────────────────────────────────────
 		// dsh-sidebar-row-hider — hide sidebar rows by their accessible label, and
@@ -74,7 +70,7 @@
 		 * forwards a click to the hidden row (only for rows whose panel would
 		 * otherwise be unreachable).
 		 */
-		const ROWS = /** @type {SidebarRow[]} */ ([
+		const ROWS: SidebarRow[] = [
 			{
 				key: "agents-anywhere",
 				label: "远程控制",
@@ -136,7 +132,7 @@
 				altLabels: ["Code review", "Reviews"],
 				hideWrapper: true,
 			},
-		]);
+		];
 
 		/**
 		 * Extra DOM regions hidden by raw CSS selector — for panels that are not a
@@ -165,23 +161,19 @@
 		const STYLE_ID = "dsh-sidebar-row-hider";
 
 		/** Quote a value as a CSS attribute-selector string literal. */
-		/** @param {unknown} value */
-		function cssString(value) {
+		function cssString(value: unknown): string {
 			return '"' + String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 		}
 
 		/** Every label this row answers to, primary first. */
-		/** @param {SidebarRow} row @returns {string[]} */
-		function labelsOf(row) {
-			return /** @type {string[]} */ ([row.label].concat(row.altLabels ?? []).filter((label) => typeof label === "string" && label !== ""));
+		function labelsOf(row: SidebarRow): string[] {
+			return [row.label].concat(row.altLabels ?? []).filter((label) => typeof label === "string" && label !== "") as string[];
 		}
 
 		/** Build the stylesheet text: label rules for rows, raw rules for regions. */
-		function buildCss() {
-			/** @type {string[]} */
-			const rules = [];
-			/** @type {string[]} */
-			const selectors = [];
+		function buildCss(): string {
+			const rules: string[] = [];
+			const selectors: string[] = [];
 			for (const row of ROWS) {
 				// Rows whose control is not a labelled button carry their own wrapped
 				// selector; hiding the wrapper is what actually removes the row.
@@ -213,13 +205,12 @@
 		}
 
 		/** Find the hidden row's control (it stays mounted, only display:none). */
-		/** @param {SidebarRow} row @returns {HTMLElement | null} */
-		function rowButton(row) {
+		function rowButton(row: SidebarRow): HTMLElement | null {
 			if (typeof row.clickSelector === "string" && row.clickSelector !== "") {
-				return /** @type {HTMLElement | null} */ (document.querySelector(row.clickSelector));
+				return document.querySelector<HTMLElement>(row.clickSelector);
 			}
 			for (const label of labelsOf(row)) {
-				const found = /** @type {HTMLElement | null} */ (document.querySelector("button[aria-label=" + cssString(label) + "]"));
+				const found = document.querySelector<HTMLElement>("button[aria-label=" + cssString(label) + "]");
 				if (found !== null) return found;
 			}
 			return null;
@@ -238,13 +229,13 @@
 		 * could be opened but never closed (observed 2026-11-07). Dismissing Settings
 		 * first leaves our target as the only layer, so its own dismissal works.
 		 *
-		 * @param {HTMLElement | null | undefined} element Element inside the hosting dialog (the button that was clicked).
+		 * @param element Element inside the hosting dialog (the button that was clicked).
 		 * @returns The dialog element being dismissed, or null when none was found.
 		 */
-		function dismissHostingDialog(element) {
-			const dialog = element?.closest?.('[role="dialog"]') ?? null;
+		function dismissHostingDialog(element: HTMLElement | null | undefined): HTMLElement | null {
+			const dialog = element?.closest<HTMLElement>('[role="dialog"]') ?? null;
 			if (dialog === null) return null;
-			const close = /** @type {HTMLElement | null} */ (dialog.querySelector('button[aria-label="关闭"], button[aria-label="Close"]'));
+			const close = dialog.querySelector<HTMLElement>('button[aria-label="关闭"], button[aria-label="Close"]');
 			if (close !== null) {
 				close.click();
 				return dialog;
@@ -266,11 +257,11 @@
 
 		/**
 		 * One card inside the shared Settings tab: reopens a hidden row's own panel.
-		 * @param {{row: RowWithSettings}} props Row configuration (`settings.title` / `hint` / `action` / `missing`).
+		 * @param props Row configuration (`settings.title` / `hint` / `action` / `missing`).
 		 */
-		function RowCard(props) {
-			const [problem, setProblem] = React.useState(/** @type {string | null} */ (null));
-			const open = (/** @type {import('react').MouseEvent<HTMLButtonElement>} */ event) => {
+		function RowCard(props: {row: RowWithSettings}) {
+			const [problem, setProblem] = React.useState<string | null>(null);
+			const open = (event: React.MouseEvent<HTMLButtonElement>) => {
 				const found = rowButton(props.row);
 				if (found === null) {
 					setProblem(props.row.settings.missing);
@@ -333,11 +324,10 @@
 
 		/**
 		 * All hidden-row cards, separated by a hairline.
-		 * @param {{rows: RowWithSettings[]}} props `rows` — every configuration carrying a `settings` block.
+		 * @param props `rows` — every configuration carrying a `settings` block.
 		 */
-		function RowsSection(props) {
-			/** @type {import('react').ReactNode[]} */
-			const children = [];
+		function RowsSection(props: {rows: RowWithSettings[]}) {
+			const children: React.ReactNode[] = [];
 			props.rows.forEach((row, index) => {
 				const key = row.key ?? row.label ?? String(index);
 				if (index > 0) {
@@ -352,9 +342,9 @@
 
 		/**
 		 * Mount the stylesheet and the Settings shortcuts.
-		 * @param {SidebarContext} ctx Plugin context; effects remove both on unload.
+		 * @param ctx Plugin context; effects remove both on unload.
 		 */
-		function apply(ctx) {
+		export function apply(ctx: SidebarContext): void {
 			if (typeof document === "undefined") return;
 
 			const css = buildCss();
@@ -372,9 +362,9 @@
 				}, "dsh-sidebar-row-hider: hidden sidebar rows");
 			}
 
-			const slots = /** @type {SlotRegistry | undefined} */ (ctx.get("slots"));
+			const slots = ctx.get("slots") as SlotRegistry | undefined;
 			if (slots === undefined) return;
-			const withSettings = /** @type {RowWithSettings[]} */ (ROWS.filter((row) => row.settings !== undefined));
+			const withSettings = ROWS.filter((row) => row.settings !== undefined) as RowWithSettings[];
 			if (withSettings.length === 0) return;
 			ctx.effect(
 				() =>
@@ -388,5 +378,4 @@
 			);
 		}
 
-		exports.apply = apply;
-		exports.inject = ["slots"];
+		export const inject = ["slots"];

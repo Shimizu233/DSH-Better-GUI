@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 
-const require = createRequire(import.meta.url);
-const sidebar = require('../client/modules/sidebar-row-hider.cjs');
+const sidebar = await import('../client/modules/sidebar-row-hider.ts');
 
 function mountContext() {
   const effects = [];
