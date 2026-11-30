@@ -7,20 +7,25 @@ export const inject = ['agentPresets']
 const require = createRequire(import.meta.url)
 const standardPatchPath = require.resolve('@deepseek-ai/dsh-web-app/presets/standard.patch.yml')
 
-/**
- * @typedef {Object} CustomPreset
- * @property {string} id
- * @property {string} name
- * @property {string} prompt
- * @property {'replace' | 'append'} mode
- * @property {number} [order]
- * @property {string} [description]
- */
+export type PromptMode = 'replace' | 'append';
 
-/** @typedef {{id: string, config?: any, [key: string]: any}} PluginRow */
+export interface CustomPreset {
+  id: string;
+  name: string;
+  prompt: string;
+  mode: PromptMode;
+  order?: number;
+  description?: string;
+}
+
+export interface PluginRow {
+  id: string;
+  config?: any;
+  [key: string]: any;
+}
 
 /** Read the shipped standard declaration with DSH's own !!js-aware patch parser. */
-export function readStandardConfig() {
+export function readStandardConfig(): any {
   const patches = loadOverlayPatches('dsh-derived-presets', standardPatchPath)
   for (const patch of patches) {
     for (const row of patch.insert ?? []) {
@@ -30,11 +35,10 @@ export function readStandardConfig() {
   throw new Error(`dsh-derived-presets: preset-standard not found in ${standardPatchPath}`)
 }
 
-/** @param {(entry: PluginRow) => PluginRow} transformPersona */
-function derivePlugins(transformPersona) {
+function derivePlugins(transformPersona: (entry: PluginRow) => PluginRow): {base: any; plugins: PluginRow[]} {
   const base = readStandardConfig()
   if (!Array.isArray(base.plugins)) throw new Error('standard preset has no plugins array')
-  const plugins = structuredClone(base.plugins).map((/** @type {PluginRow} */ entry) => {
+  const plugins = structuredClone(base.plugins).map((entry: PluginRow) => {
     if (entry.id !== 'persona') return entry
     return transformPersona(entry)
   })
@@ -44,9 +48,9 @@ function derivePlugins(transformPersona) {
 /**
  * Clone the complete standard declaration and alter only the persona prompt.
  * replace = custom prefix / no suffix; append = standard prefix / custom suffix.
- * @param {CustomPreset} spec
+ * @param spec
  */
-export function buildCustomDefinition(spec) {
+export function buildCustomDefinition(spec: CustomPreset) {
   const { base, plugins } = derivePlugins((entry) => {
     const config = { ...entry.config }
     if (spec.mode === 'append') config.suffix = spec.prompt
@@ -66,10 +70,9 @@ export function buildCustomDefinition(spec) {
   }
 }
 
-/** @param {any} ctx @param {CustomPreset[]} definitions */
-export function apply(ctx, definitions = []) {
-  ctx.inject(['agentPresets'], (/** @type {any} */ apCtx) => {
-    const unregister = /** @type {Array<() => any>} */ ([])
+export function apply(ctx: any, definitions: CustomPreset[] = []) {
+  ctx.inject(['agentPresets'], (apCtx: any) => {
+    const unregister: Array<() => any> = []
     const ready = (async () => {
       for (const definition of definitions) {
         unregister.push(await apCtx.agentPresets.register(buildCustomDefinition(definition)))
