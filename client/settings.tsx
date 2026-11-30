@@ -14,11 +14,17 @@ interface ModuleSwitch {
 }
 
 interface SidebarConfig extends ModuleSwitch, Partial<SidebarVisibility> {}
+interface NoAuthConfig extends ModuleSwitch {
+  allowRemote?: boolean;
+  relaxSourceFence?: boolean;
+  relaxSourceFenceScope?: 'navigation' | 'all';
+}
 
 export interface BetterGuiConfig {
   review?: any;
   modules: Partial<Record<ModuleId, ModuleSwitch>> & {
     sidebarRowHider?: SidebarConfig;
+    noAuth?: NoAuthConfig;
   };
 }
 
@@ -52,6 +58,12 @@ export const dictionaries = {
     'mode.description': '提供模式工具、会话内热切换和顶部模式菜单。',
     'noAuth.title': '本机认证与来源围栏',
     'noAuth.description': '管理本机免令牌及来源围栏行为；安全边界会在后续迁移中保留。',
+    'noAuth.allowRemote': '允许在非回环 trustedHosts 部署上启用（高风险）',
+    'noAuth.relax': '放宽浏览器来源围栏',
+    'noAuth.scope': '来源围栏放宽范围',
+    'noAuth.navigation': '仅 GET / HEAD 导航',
+    'noAuth.all': '所有方法（包括写操作）',
+    'noAuth.warning': '关闭模块后，官方令牌与来源围栏立即恢复。现有页面可能需要重新认证。',
     'derived.title': '自定义预设',
     'derived.description': '只替换 Prompt，其余能力动态追随上游标准模式。',
     'workspace.title': '工作区打开目录',
@@ -84,6 +96,12 @@ export const dictionaries = {
     'mode.description': 'Provide the mode tool, in-session switching, and the header mode menu.',
     'noAuth.title': 'Local authentication and source fence',
     'noAuth.description': 'Manage local token admission and source-fence behavior while preserving the safety gates.',
+    'noAuth.allowRemote': 'Enable for non-loopback trustedHosts deployments (high risk)',
+    'noAuth.relax': 'Relax the browser source fence',
+    'noAuth.scope': 'Source-fence scope',
+    'noAuth.navigation': 'GET / HEAD navigation only',
+    'noAuth.all': 'All methods, including writes',
+    'noAuth.warning': 'Disabling this module restores the official token and source-fence behavior. Open pages may need to authenticate again.',
     'derived.title': 'Custom presets',
     'derived.description': 'Replace only the prompt while tracking the upstream Standard mode tools and settings.',
     'workspace.title': 'Open workspace directory',
@@ -97,7 +115,7 @@ const MODULES: {id: ModuleId; title: string; description: string; ready: boolean
   { id: 'nekoHero', title: 'neko.title', description: 'neko.description', ready: true },
   { id: 'autoDefault', title: 'auto.title', description: 'auto.description', ready: true },
   { id: 'modeSwitch', title: 'mode.title', description: 'mode.description', ready: true },
-  { id: 'noAuth', title: 'noAuth.title', description: 'noAuth.description', ready: false },
+  { id: 'noAuth', title: 'noAuth.title', description: 'noAuth.description', ready: true },
   { id: 'derivedPresets', title: 'derived.title', description: 'derived.description', ready: false },
 ];
 
@@ -126,6 +144,7 @@ const CSS = `
 .dbg-fields{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--dsw-alias-border-l2);padding-top:14px}
 .dbg-check-row{display:flex;align-items:center;gap:9px;font-size:13px;line-height:20px;cursor:pointer}
 .dbg-check{accent-color:var(--dsw-alias-brand-primary)}
+.dbg-select{box-sizing:border-box;min-height:34px;padding:6px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}
 .dbg-code{font-family:var(--ds-font-family-code,monospace);font-size:12px;word-break:break-word}
 .dbg-status{min-height:20px;margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}
 @media(max-width:640px){.dbg-card__head{gap:12px}}
@@ -179,6 +198,7 @@ export function SettingsPage({form, t, autoT, remote}: {
   const config = snapshot.value;
   const disabled = snapshot.status !== 'ready' || !snapshot.writable || pending > 0;
   const sidebar = config?.modules.sidebarRowHider;
+  const noAuth = config?.modules.noAuth;
   const visibility: SidebarVisibility = {
     ...DEFAULT_SIDEBAR_VISIBILITY,
     ...sidebar,
@@ -223,6 +243,42 @@ export function SettingsPage({form, t, autoT, remote}: {
         </div> : null}
         {module.id === 'nekoHero' && enabled ? <NekoHeroSection /> : null}
         {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} remote={remote} t={autoT} /> : null}
+        {module.id === 'noAuth' ? <div className="dbg-fields">
+          <p className="dbg-note">{t('noAuth.warning')}</p>
+          <div className="dbg-card__head">
+            <span className="dbg-card__description">{t('noAuth.allowRemote')}</span>
+            <Switch
+              id="noAuth-allowRemote"
+              label={t('noAuth.allowRemote')}
+              checked={noAuth?.allowRemote === true}
+              disabled={disabled}
+              onChange={checked => { void commit([{op: 'set', path: ['modules', 'noAuth', 'allowRemote'], value: checked}]); }}
+            />
+          </div>
+          <div className="dbg-card__head">
+            <span className="dbg-card__description">{t('noAuth.relax')}</span>
+            <Switch
+              id="noAuth-relaxSourceFence"
+              label={t('noAuth.relax')}
+              checked={noAuth?.relaxSourceFence !== false}
+              disabled={disabled}
+              onChange={checked => { void commit([{op: 'set', path: ['modules', 'noAuth', 'relaxSourceFence'], value: checked}]); }}
+            />
+          </div>
+          <label className="dbg-check-row">
+            <span>{t('noAuth.scope')}</span>
+            <select
+              className="dbg-select"
+              value={noAuth?.relaxSourceFenceScope === 'all' ? 'all' : 'navigation'}
+              disabled={disabled}
+              data-dbg-noauth-scope
+              onChange={event => { void commit([{op: 'set', path: ['modules', 'noAuth', 'relaxSourceFenceScope'], value: event.target.value}]); }}
+            >
+              <option value="navigation">{t('noAuth.navigation')}</option>
+              <option value="all">{t('noAuth.all')}</option>
+            </select>
+          </label>
+        </div> : null}
       </section>;
     })}
     <p className="dbg-status" aria-live="polite">

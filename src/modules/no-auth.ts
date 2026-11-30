@@ -174,7 +174,7 @@ function dropSourceMarkers(headers: any): number {
  * @param options - 已归一化的配置。
  * @param logger - 上下文 logger（可能不存在）。
  */
-function installFenceRelaxation(ctx: any, options: NoAuthOptions, logger: any) {
+function installFenceRelaxation(ctx: any, options: NoAuthOptions, logger: any, isEnabled: () => boolean = () => true) {
   if (typeof ctx.on !== 'function') {
     logger?.warn?.('[dsh-no-auth] ctx.on is unavailable; the browser source fence stays in place.')
     return
@@ -186,7 +186,7 @@ function installFenceRelaxation(ctx: any, options: NoAuthOptions, logger: any) {
     /** @param request - node:http 的 IncomingMessage。 */
     const listener = async (request: any, response: any, next: () => Promise<void>) => {
       try {
-        if (shouldRelax(request, options)) {
+        if (isEnabled() && shouldRelax(request, options)) {
           const removed = dropSourceMarkers(request?.headers)
           if (removed > 0) {
             state.relaxed += 1
@@ -234,12 +234,12 @@ function installFenceRelaxation(ctx: any, options: NoAuthOptions, logger: any) {
  * @param ctx - Host 插件上下文。
  * @param config - 行内 `config`，未经 schema 校验，因此这里自行兜底。
  */
-export function apply(ctx: any, config: any) {
+export function apply(ctx: any, config: any, isEnabled: () => boolean = () => true) {
   const options = readOptions(config)
   if (!options.enabled) return
 
   const logger = ctx.logger
-  const connection = ctx.connection
+  const connection = typeof ctx.get === 'function' ? ctx.get('connection') : ctx.connection
   if (connection === null || typeof connection !== 'object') {
     logger?.warn?.('[dsh-no-auth] connection service is unavailable; nothing registered.')
     return
@@ -277,6 +277,7 @@ export function apply(ctx: any, config: any) {
     ctx.effect(() => {
       const release = authentication.register({
         authenticate() {
+          if (!isEnabled()) return undefined
           // 走到这里说明排在前面所有 provider（含官方 token provider）都没认这个请求。
           // 返回 Connection 自有的 owner PeerScope，等价于"已认证浏览器"。
           const peer = connection.browserPeer
@@ -316,7 +317,7 @@ export function apply(ctx: any, config: any) {
   }
   if (ctx[FENCE_RELAXED] === true) return
   try {
-    installFenceRelaxation(ctx, options, logger)
+    installFenceRelaxation(ctx, options, logger, isEnabled)
     Object.defineProperty(ctx, FENCE_RELAXED, {
       value: true,
       configurable: true,

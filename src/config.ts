@@ -41,6 +41,13 @@ const sidebarModuleSwitch = z.object({
   toolkitDock: z.boolean().default(true),
 }).default({}).volatile();
 
+const noAuthModuleSwitch = z.object({
+  enabled: z.boolean().default(false),
+  allowRemote: z.boolean().default(false),
+  relaxSourceFence: z.boolean().default(true),
+  relaxSourceFenceScope: z.string().default('navigation'),
+}).default({}).volatile();
+
 /** Loader and the settings form share this schema. Every module starts disabled. */
 export const Config = z.object({
   review: reviewerSchema,
@@ -48,7 +55,7 @@ export const Config = z.object({
     autoDefault: moduleSwitch,
     nekoHero: moduleSwitch,
     modeSwitch: moduleSwitch,
-    noAuth: moduleSwitch,
+    noAuth: noAuthModuleSwitch,
     derivedPresets: moduleSwitch,
     sidebarRowHider: sidebarModuleSwitch,
     workspaceOpenDir: moduleSwitch,
@@ -87,4 +94,20 @@ export function readSidebarVisibility(config: ModuleContainer | undefined): Side
   return Object.fromEntries(
     SIDEBAR_ROW_KEYS.map(key => [key, source?.[key] !== false]),
   ) as SidebarVisibility;
+}
+
+export interface NoAuthModuleConfig {
+  allowRemote: boolean;
+  relaxSourceFence: boolean;
+  relaxSourceFenceScope: 'navigation' | 'all';
+}
+
+export function readNoAuthConfig(config: ModuleContainer | undefined): NoAuthModuleConfig {
+  const modules = unwrap(config?.modules);
+  const source = unwrap(modules?.noAuth) as Partial<NoAuthModuleConfig> | undefined;
+  return {
+    allowRemote: source?.allowRemote === true,
+    relaxSourceFence: source?.relaxSourceFence !== false,
+    relaxSourceFenceScope: source?.relaxSourceFenceScope === 'all' ? 'all' : 'navigation',
+  };
 }

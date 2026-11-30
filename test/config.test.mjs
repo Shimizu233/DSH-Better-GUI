@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { MODULE_IDS, readModuleEnabled, readSidebarVisibility } = await import('../dist/config.js');
+const { MODULE_IDS, readModuleEnabled, readSidebarVisibility, readNoAuthConfig } = await import('../dist/config.js');
 
 test('all modules are disabled by default', () => {
   for (const id of MODULE_IDS) assert.equal(readModuleEnabled({}, id), false);
@@ -41,4 +41,13 @@ test('sidebar row switches are independently readable', () => {
   assert.equal(visibility.remote, false);
   assert.equal(visibility.toolkitDock, false);
   assert.equal(visibility.agentsAnywhere, true);
+});
+
+test('no-auth keeps safe defaults and validates scope reads', () => {
+  assert.deepEqual(readNoAuthConfig({}), {
+    allowRemote: false,
+    relaxSourceFence: true,
+    relaxSourceFenceScope: 'navigation',
+  });
+  assert.equal(readNoAuthConfig({modules: {noAuth: {relaxSourceFenceScope: 'all'}}}).relaxSourceFenceScope, 'all');
 });

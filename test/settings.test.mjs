@@ -87,5 +87,12 @@ test('dbg mounts one unified settings section with seven modules', async () => {
   });
   assert.equal(document.querySelector('[data-plugin-skin="hero"]'), null);
 
+  await panel.click('[data-dbg-switch="noAuth-allowRemote"]');
+  assert.deepEqual(form.writes[3][0], {
+    op: 'set',
+    path: ['modules', 'noAuth', 'allowRemote'],
+    value: true,
+  });
+
   await panel.unmount();
 });

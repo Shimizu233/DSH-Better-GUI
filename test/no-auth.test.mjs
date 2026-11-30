@@ -10,6 +10,7 @@ import { apply } from '../src/modules/no-auth.ts'
 function makeCtx(options = {}) {
   const handlers = []
   const registered = []
+  const disposers = []
   const ctx = {
     logger: { info: () => {}, warn: () => {} },
     connection: {
@@ -17,7 +18,10 @@ function makeCtx(options = {}) {
       authentication: {
         register: (provider) => {
           registered.push(provider)
-          return () => {}
+          return () => {
+            const at = registered.indexOf(provider)
+            if (at !== -1) registered.splice(at, 1)
+          }
         },
       },
       browserPeer: { signal: { aborted: false } },
@@ -30,10 +34,11 @@ function makeCtx(options = {}) {
       }
     },
     effect(fn) {
-      return fn()
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
     },
   }
-  return { ctx, handlers, registered }
+  return { ctx, handlers, registered, disposers }
 }
 
 function fenceHandler(handlers) {
@@ -137,4 +142,24 @@ const HOST = '127.0.0.1:3080'
   assert.equal(registered.length, 0)
 }
 
-console.log('dsh-no-auth: 10 fence assertions passed')
+// 11. dbg 动态开关：禁用后 provider 与围栏都立即失效，卸载真正撤回
+{
+  const { ctx, handlers, registered, disposers } = makeCtx()
+  let enabled = true
+  apply(ctx, {}, () => enabled)
+  const listener = fenceHandler(handlers)
+  assert.deepEqual(await call(listener, 'GET', { host: HOST, ...MARKERS }), { host: HOST })
+  assert.equal(registered[0].authenticate({ headers: {} }), ctx.connection.browserPeer)
+
+  enabled = false
+  assert.deepEqual(await call(listener, 'GET', { host: HOST, ...MARKERS }), { host: HOST, ...MARKERS })
+  assert.equal(registered[0].authenticate({ headers: {} }), undefined)
+
+  enabled = true
+  assert.equal(registered[0].authenticate({ headers: {} }), ctx.connection.browserPeer)
+  for (const dispose of disposers.reverse()) dispose()
+  assert.equal(handlers.length, 0)
+  assert.equal(registered.length, 0)
+}
+
+console.log('dsh-no-auth: 11 fence assertions passed')

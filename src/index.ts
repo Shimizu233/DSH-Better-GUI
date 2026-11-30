@@ -4,6 +4,8 @@ import * as workspaceOpenDir from './modules/workspace-open-dir.js';
 import * as nekoHero from './modules/neko-hero.js';
 import * as autoDefault from './modules/auto-default/index.js';
 import * as modeSwitch from './modules/mode-switch.js';
+import * as noAuth from './modules/no-auth.js';
+import { readNoAuthConfig } from './config.js';
 
 export { Config } from './config.js';
 
@@ -15,4 +17,5 @@ export function apply(ctx: Context, config: ModuleContainer): void {
   nekoHero.apply(ctx, () => readModuleEnabled(config, 'nekoHero'));
   autoDefault.apply(ctx, config, () => readModuleEnabled(config, 'autoDefault'));
   modeSwitch.apply(ctx, () => readModuleEnabled(config, 'modeSwitch'));
+  noAuth.apply(ctx, {...readNoAuthConfig(config), enabled: true}, () => readModuleEnabled(config, 'noAuth'));
 }
