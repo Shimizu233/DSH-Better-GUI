@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { installReviewerModelOverride } from '../src/modules/auto-default/review.js'
+import { installReviewerModelOverride } from '../dist/modules/auto-default/review.js'
 
 function harness(review) {
   const disposers = []

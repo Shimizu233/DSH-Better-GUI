@@ -31,11 +31,10 @@ export const REVIEW_DEFAULTS = Object.freeze({
 })
 
 /** Read both Loader volatile references and plain objects used by tests. */
-/** @param {any} rootConfig */
-export function readReviewSettings(rootConfig) {
+export function readReviewSettings(rootConfig: any) {
   const rawReview = rootConfig?.review
   const source = typeof rawReview?.get === 'function' ? rawReview.get() : rawReview
-  const result = /** @type {Record<string, any>} */ ({ ...REVIEW_DEFAULTS })
+  const result: Record<string, any> = { ...REVIEW_DEFAULTS }
   if (source !== null && typeof source === 'object') {
     for (const key of Object.keys(REVIEW_DEFAULTS)) {
       if (source[key] !== undefined) result[key] = source[key]

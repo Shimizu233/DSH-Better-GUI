@@ -1,14 +1,18 @@
-    const React = require('react')
+    import * as React from 'react'
     const h = React.createElement
 
-    /** @typedef {{id: string, name?: string}} CatalogEffort */
-    /** @typedef {{id: string, name?: string, reasoning?: {defaultEffort?: string, efforts?: CatalogEffort[]}}} CatalogModel */
-    /** @typedef {{id: string, name?: string, models?: CatalogModel[]}} CatalogGroup */
-    /** @typedef {{groups: CatalogGroup[], loading: boolean, error: string | null}} CatalogState */
-    /** @typedef {(key: string, values?: Record<string, any>) => string} Translate */
+    interface CatalogEffort { id: string; name?: string }
+    interface CatalogModel {
+      id: string
+      name?: string
+      reasoning?: {defaultEffort?: string; efforts?: CatalogEffort[]}
+    }
+    interface CatalogGroup { id: string; name?: string; models?: CatalogModel[] }
+    interface CatalogState { groups: CatalogGroup[]; loading: boolean; error: string | null }
+    type Translate = (key: string, values?: Record<string, any>) => string
     const NS = 'auto-default'
 
-    const dictionaries = {
+    export const dictionaries = {
       zh: {
         nav: '自动审查',
         title: '自动审查',
@@ -117,8 +121,13 @@
 @media(max-width:640px){.adr-card__head{gap:12px}.adr-textarea{min-height:240px}}
 `
 
-    /** @param {{id: string, label: string, checked: boolean, disabled: boolean, onChange: (checked: boolean) => void}} props */
-    function Switch({ id, label, checked, disabled, onChange }) {
+    function Switch({ id, label, checked, disabled, onChange }: {
+      id: string
+      label: string
+      checked: boolean
+      disabled: boolean
+      onChange: (checked: boolean) => void
+    }) {
       return h('button', {
         type: 'button',
         role: 'switch',
@@ -132,20 +141,18 @@
       }, h('span', { className: 'adr-switch__thumb', 'aria-hidden': true }))
     }
 
-    /** @param {{tone?: string, children?: any}} props */
-    function Note({ tone = 'info', children }) {
+    function Note({ tone = 'info', children }: {tone?: string; children?: React.ReactNode}) {
       return h('p', { className: 'adr-note', 'data-tone': tone, role: tone === 'error' ? 'alert' : undefined }, children)
     }
 
-    const settingPath = (/** @type {string} */ field) => ['review', field]
+    const settingPath = (field: string) => ['review', field]
 
-    /** @param {{form: any, remote: any, t: Translate}} props */
-    function AutoReviewSettings({ form, remote, t }) {
+    export function AutoReviewSettings({ form, remote, t }: {form: any; remote: any; t: Translate}) {
       const [snapshot, setSnapshot] = React.useState(() => form.getSnapshot())
-      const [catalog, setCatalog] = React.useState(/** @type {CatalogState} */ ({ groups: [], loading: true, error: null }))
+      const [catalog, setCatalog] = React.useState<CatalogState>({ groups: [], loading: true, error: null })
       const [catalogAttempt, setCatalogAttempt] = React.useState(0)
       const [pending, setPending] = React.useState(0)
-      const [error, setError] = React.useState(/** @type {string | null} */ (null))
+      const [error, setError] = React.useState<string | null>(null)
       const [promptDraft, setPromptDraft] = React.useState('')
       const [promptDirty, setPromptDirty] = React.useState(false)
 
@@ -190,8 +197,7 @@
       const selectedRoute = routes.find((route) => route.provider === provider && route.model === model)
       const routeAvailable = selectedRoute !== undefined
 
-      /** @param {any[]} ops */
-      async function commit(ops) {
+      async function commit(ops: any[]) {
         setPending((count) => count + 1)
         try {
           const accepted = await form.mutate(ops)
@@ -244,7 +250,7 @@
             ),
             h(Switch, {
               id: 'model', label: t('switchModel'), checked: modelEnabled, disabled,
-              onChange: (/** @type {boolean} */ checked) => commit([{ op: 'set', path: settingPath('modelEnabled'), value: checked }]),
+              onChange: (checked: boolean) => commit([{ op: 'set', path: settingPath('modelEnabled'), value: checked }]),
             }),
           ),
           h('label', { className: 'adr-control' },
@@ -252,7 +258,7 @@
             h('select', {
               className: 'adr-select', 'aria-label': t('modelLabel'), 'data-adr-input': 'model',
               value: routeKey, disabled: disabled || catalog.loading,
-              onChange: (/** @type {any} */ event) => {
+              onChange: (event: any) => {
                 if (event.target.value === '') return commit([
                   { op: 'set', path: settingPath('provider'), value: '' },
                   { op: 'set', path: settingPath('model'), value: '' },
@@ -285,7 +291,7 @@
             ),
             h(Switch, {
               id: 'effort', label: t('switchEffort'), checked: effortEnabled, disabled,
-              onChange: (/** @type {boolean} */ checked) => commit([{ op: 'set', path: settingPath('effortEnabled'), value: checked }]),
+              onChange: (checked: boolean) => commit([{ op: 'set', path: settingPath('effortEnabled'), value: checked }]),
             }),
           ),
           h('label', { className: 'adr-control' },
@@ -293,7 +299,7 @@
             efforts.length > 0 ? h('select', {
               className: 'adr-select', 'aria-label': t('effortLabel'), 'data-adr-input': 'effort',
               value: reasoningEffort, disabled: disabled || catalog.loading,
-              onChange: (/** @type {any} */ event) => commit([{ op: 'set', path: settingPath('reasoningEffort'), value: event.target.value }]),
+              onChange: (event: any) => commit([{ op: 'set', path: settingPath('reasoningEffort'), value: event.target.value }]),
             },
               h('option', { value: '' }, t('effortPlaceholder')),
               reasoningEffort !== '' && !effortAvailable ? h('option', { value: reasoningEffort }, reasoningEffort) : null,
@@ -301,7 +307,7 @@
             ) : h('input', {
               className: 'adr-input', 'aria-label': t('effortLabel'), 'data-adr-input': 'effort',
               defaultValue: reasoningEffort, key: reasoningEffort, placeholder: t('effortInputPlaceholder'), disabled,
-              onBlur: (/** @type {any} */ event) => commit([{ op: 'set', path: settingPath('reasoningEffort'), value: event.target.value }]),
+              onBlur: (event: any) => commit([{ op: 'set', path: settingPath('reasoningEffort'), value: event.target.value }]),
             }),
           ),
           h(Note, null, modelEnabled ? t('exactEfforts') : t('unionEfforts')),
@@ -317,7 +323,7 @@
             ),
             h(Switch, {
               id: 'prompt', label: t('switchPrompt'), checked: promptEnabled, disabled,
-              onChange: (/** @type {boolean} */ checked) => commit([{ op: 'set', path: settingPath('promptEnabled'), value: checked }]),
+              onChange: (checked: boolean) => commit([{ op: 'set', path: settingPath('promptEnabled'), value: checked }]),
             }),
           ),
           h('label', { className: 'adr-control' },
@@ -325,7 +331,7 @@
             h('textarea', {
               className: 'adr-textarea', 'aria-label': t('promptLabel'), 'data-adr-input': 'prompt',
               value: promptDraft, disabled, spellCheck: false,
-              onChange: (/** @type {any} */ event) => { setPromptDraft(event.target.value); setPromptDirty(true) },
+              onChange: (event: any) => { setPromptDraft(event.target.value); setPromptDirty(true) },
               onBlur: savePrompt,
             }),
           ),
@@ -342,8 +348,8 @@
       )
     }
 
-    exports.inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session']
-    exports.apply = function apply(/** @type {any} */ ctx) {
+    export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session']
+    export function apply(ctx: any) {
       const slots = ctx.slots ?? ctx.get?.('slots')
       const locale = ctx.locale ?? ctx.get?.('locale')
       const configForms = ctx.configForms ?? ctx.get?.('configForms')

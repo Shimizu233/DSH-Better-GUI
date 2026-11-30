@@ -38,9 +38,13 @@ export const name = 'dsh-auto-default'
  * 顶层不声明 inject：宿主平面服务在 apply 时刻未必已发布，未解析的 inject
  * 会让整行静默停摆。改用 ctx.inject 延迟解析。
  */
-export const inject = /** @type {string[]} */ ([])
+export const inject: string[] = []
 
-/** @typedef {{enabled: boolean, safePreset: string, forceNewSessions: boolean}} AutoConfig */
+interface AutoConfig {
+  enabled: boolean
+  safePreset: string
+  forceNewSessions: boolean
+}
 
 /** Auto 预设的机器值。 */
 const AUTO = 'auto'
@@ -65,17 +69,16 @@ const DEFAULTS = {
 
 /**
  * 把行配置规整为已知键的副本。
- * @param {unknown} raw 插件行的 config 对象。
+ * @param raw 插件行的 config 对象。
  * @returns 完整配置。
  */
-function readConfig(raw) {
-  const cfg = /** @type {AutoConfig} */ ({ ...DEFAULTS })
+function readConfig(raw: unknown): AutoConfig {
+  const cfg: AutoConfig = { ...DEFAULTS }
   if (raw !== null && typeof raw === 'object') {
     for (const key of Object.keys(DEFAULTS)) {
-      const value = /** @type {Record<string, unknown>} */ (raw)[key]
+      const value = (raw as Record<string, unknown>)[key]
       if (value !== undefined) {
-        /** @type {any} */
-        const target = cfg
+        const target: any = cfg
         target[key] = value
       }
     }
@@ -85,10 +88,10 @@ function readConfig(raw) {
 
 /**
  * Auto 集成是否处于激活状态（registerAuto 已调用）。
- * @param {any} pp permissionPresets 服务实例。
+ * @param pp permissionPresets 服务实例。
  * @returns 是否可用。
  */
-function autoLive(pp) {
+function autoLive(pp: any): boolean {
   try {
     return pp.autoAdmit !== undefined
   } catch {
@@ -98,11 +101,11 @@ function autoLive(pp) {
 
 /**
  * 挑选可以安全落盘的具名 preset。
- * @param {any} pp permissionPresets 服务实例。
- * @param {AutoConfig} cfg 插件配置。
+ * @param pp permissionPresets 服务实例。
+ * @param cfg 插件配置。
  * @returns preset 名；没有任何配置项时返回 undefined。
  */
-function safePresetOf(pp, cfg) {
+function safePresetOf(pp: any, cfg: AutoConfig) {
   let presets
   try {
     presets = pp.presets
@@ -118,12 +121,12 @@ function safePresetOf(pp, cfg) {
 
 /**
  * 用工厂包装实例方法，返回还原函数。原方法不是函数时返回 undefined（特性检测）。
- * @param {any} target 服务实例。
- * @param {string} key 方法名。
- * @param {(original: any) => any} factory 接收已绑定原方法的工厂。
+ * @param target 服务实例。
+ * @param key 方法名。
+ * @param factory 接收已绑定原方法的工厂。
  * @returns 还原函数或 undefined。
  */
-function wrapMethod(target, key, factory) {
+function wrapMethod(target: any, key: string, factory: (original: any) => any): (() => void) | undefined {
   const previous = target[key]
   if (typeof previous !== 'function') return undefined
   target[key] = factory(previous.bind(target))
@@ -134,27 +137,27 @@ function wrapMethod(target, key, factory) {
 
 /**
  * 安装 permissionPresets 的包装。
- * @param {any} context 已解析 permissionPresets 的 ctx。
- * @param {any} pp 服务实例。
- * @param {AutoConfig} cfg 插件配置。
+ * @param context 已解析 permissionPresets 的 ctx。
+ * @param pp 服务实例。
+ * @param cfg 插件配置。
  */
-function installPermissionWraps(context, pp, cfg) {
+function installPermissionWraps(context: any, pp: any, cfg: AutoConfig) {
   context.effect(() => {
-    const restores = /** @type {Array<() => void>} */ ([])
+    const restores: Array<() => void> = []
 
     // 1. 新会话默认值。
-    const restoreDefault = wrapMethod(pp, 'defaultSettings', (/** @type {any} */ orig) => function defaultSettings() {
+    const restoreDefault = wrapMethod(pp, 'defaultSettings', (orig: any) => function defaultSettings() {
       if (autoLive(pp)) return { defaultPreset: AUTO }
       return orig()
     })
     if (restoreDefault !== undefined) restores.push(restoreDefault)
 
     // 2. 目录：让设置行列出并选中 Auto review。
-    const restoreCatalog = wrapMethod(pp, 'catalog', (/** @type {any} */ orig) => function catalog() {
+    const restoreCatalog = wrapMethod(pp, 'catalog', (orig: any) => function catalog() {
       const base = orig()
       if (!autoLive(pp)) return base
       const options = Array.isArray(base.defaultOptions) ? base.defaultOptions : []
-      const defaultOptions = options.some((/** @type {any} */ option) => option && option.value === AUTO)
+      const defaultOptions = options.some((option: any) => option && option.value === AUTO)
         ? options
         : [...options, AUTO_OPTION]
       return { ...base, defaultOptions, defaultPreset: AUTO }
@@ -164,7 +167,7 @@ function installPermissionWraps(context, pp, cfg) {
     // 3. 兜底：显式把新会话切到 Auto。
     if (cfg.forceNewSessions) {
       try {
-        context.on('session/created', (/** @type {any} */ session) => {
+        context.on('session/created', (session: any) => {
           if (!autoLive(pp)) return
           try {
             if (typeof pp.current === 'function' && pp.current(session) === AUTO) return
@@ -199,17 +202,17 @@ function installPermissionWraps(context, pp, cfg) {
 
 /**
  * 安装 settings 的包装（显示一致性与落盘安全）。
- * @param {any} context 已解析 settings 的 ctx。
- * @param {any} settings settings 服务实例。
- * @param {any} pp permissionPresets 服务实例。
- * @param {AutoConfig} cfg 插件配置。
+ * @param context 已解析 settings 的 ctx。
+ * @param settings settings 服务实例。
+ * @param pp permissionPresets 服务实例。
+ * @param cfg 插件配置。
  */
-function installSettingsWraps(context, settings, pp, cfg) {
+function installSettingsWraps(context: any, settings: any, pp: any, cfg: AutoConfig) {
   context.effect(() => {
-    const restores = /** @type {Array<() => void>} */ ([])
+    const restores: Array<() => void> = []
 
     // 3. describe：permission 命名空间的当前默认值呈现为 auto。
-    const restoreDescribe = wrapMethod(settings, 'describe', (/** @type {any} */ orig) => function describe(/** @type {any} */ options) {
+    const restoreDescribe = wrapMethod(settings, 'describe', (orig: any) => function describe(options: any) {
       const rows = orig(options)
       if (!Array.isArray(rows) || !autoLive(pp)) return rows
       let touched = false
@@ -223,7 +226,7 @@ function installSettingsWraps(context, settings, pp, cfg) {
     if (restoreDescribe !== undefined) restores.push(restoreDescribe)
 
     // 4. mutate：绝不把 'auto' 写进配置（宿主构造器只认具名 preset）。
-    const restoreMutate = wrapMethod(settings, 'mutate', (/** @type {any} */ orig) => async function mutate(/** @type {string} */ ns, /** @type {any[]} */ ops, /** @type {any} */ expectedRevision) {
+    const restoreMutate = wrapMethod(settings, 'mutate', (orig: any) => async function mutate(ns: string, ops: any[], expectedRevision: any) {
       if (ns !== 'permission' || !Array.isArray(ops)) return orig(ns, ops, expectedRevision)
       const safe = safePresetOf(pp, cfg)
       let touched = false
@@ -268,14 +271,14 @@ function installSettingsWraps(context, settings, pp, cfg) {
 /**
  * 可选自检：设置环境变量 `DSH_AUTO_DEFAULT_PROBE=<文件路径>` 时，在装载后把
  * 服务现状写到该文件。用于安装后无浏览器验证；未设置该变量时没有任何副作用。
- * @param {any} ctx 根上下文。
+ * @param ctx 根上下文。
  */
-function maybeWriteProbe(ctx) {
+function maybeWriteProbe(ctx: any) {
   const target = process.env?.DSH_AUTO_DEFAULT_PROBE
   if (typeof target !== 'string' || target === '') return
   // 等自动审查集成完成注册再采样。
   setTimeout(() => {
-    const out = /** @type {Record<string, any>} */ ({ at: new Date().toISOString(), plugin: name })
+    const out: Record<string, any> = { at: new Date().toISOString(), plugin: name }
     try {
       const pp = ctx.get?.('permissionPresets')
       if (pp !== undefined && pp !== null) {
@@ -283,11 +286,11 @@ function maybeWriteProbe(ctx) {
         out.defaultSettings = pp.defaultSettings()
         const catalog = pp.catalog()
         out.catalogDefaultPreset = catalog.defaultPreset
-        out.catalogDefaultOptions = catalog.defaultOptions.map((/** @type {any} */ option) => option.value)
+        out.catalogDefaultOptions = catalog.defaultOptions.map((option: any) => option.value)
       }
       const settings = ctx.get?.('settings')
       if (settings !== undefined && settings !== null) {
-        const row = settings.describe().find((/** @type {any} */ entry) => entry.ns === 'permission')
+        const row = settings.describe().find((entry: any) => entry.ns === 'permission')
         out.describePermission = row === undefined ? null : { revision: row.revision, defaultPreset: row.value?.defaultPreset }
       }
     } catch (error) {
@@ -303,16 +306,16 @@ function maybeWriteProbe(ctx) {
 
 /**
  * 插件入口。
- * @param {any} ctx 客户端/宿主 cordis 根上下文。
- * @param {any} config 插件行配置。
+ * @param ctx 客户端/宿主 cordis 根上下文。
+ * @param config 插件行配置。
  */
-export function apply(ctx, config) {
+export function apply(ctx: any, config: any) {
   const cfg = readConfig(config)
   if (!cfg.enabled) {
     ctx.logger?.info?.('auto-default: 已禁用（enabled: false）')
     return
   }
-  ctx.inject(['llm'], (/** @type {any} */ llmCtx) => {
+  ctx.inject(['llm'], (llmCtx: any) => {
     const llm = llmCtx.llm ?? llmCtx.get?.('llm')
     if (llm === undefined || llm === null) {
       llmCtx.logger?.warn?.('auto-default: 拿不到 llm 服务，评审模型覆盖未安装')
@@ -320,7 +323,7 @@ export function apply(ctx, config) {
     }
     installReviewerModelOverride(llmCtx, llm, config)
   })
-  ctx.inject(['settings'], (/** @type {any} */ settingsCtx) => {
+  ctx.inject(['settings'], (settingsCtx: any) => {
     const settings = settingsCtx.settings ?? settingsCtx.get?.('settings')
     if (typeof settings?.configure !== 'function') return
     settingsCtx.effect(
@@ -328,14 +331,14 @@ export function apply(ctx, config) {
       'auto-default: custom settings presentation',
     )
   })
-  ctx.inject(['permissionPresets'], (/** @type {any} */ permissionCtx) => {
+  ctx.inject(['permissionPresets'], (permissionCtx: any) => {
     const pp = permissionCtx.permissionPresets ?? permissionCtx.get?.('permissionPresets')
     if (pp === undefined || pp === null) {
       permissionCtx.logger?.warn?.('auto-default: 拿不到 permissionPresets 服务，未安装')
       return
     }
     installPermissionWraps(permissionCtx, pp, cfg)
-    permissionCtx.inject(['settings'], (/** @type {any} */ settingsCtx) => {
+    permissionCtx.inject(['settings'], (settingsCtx: any) => {
       const settings = settingsCtx.settings ?? settingsCtx.get?.('settings')
       if (settings === undefined || settings === null) return
       installSettingsWraps(settingsCtx, settings, pp, cfg)

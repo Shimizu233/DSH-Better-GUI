@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Config, readReviewSettings } from '../src/modules/auto-default/config.js'
-import { OFFICIAL_REVIEW_POLICY } from '../src/modules/auto-default/review-policy.js'
-import { installReviewerModelOverride } from '../src/modules/auto-default/review.js'
+import { Config, readReviewSettings } from '../dist/modules/auto-default/config.js'
+import { OFFICIAL_REVIEW_POLICY } from '../dist/modules/auto-default/review-policy.js'
+import { installReviewerModelOverride } from '../dist/modules/auto-default/review.js'
 
 function harness(rootConfig) {
   const disposers = []
