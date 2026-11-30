@@ -1,6 +1,7 @@
 .inner/
 node_modules/
 dist/
+.client-build/
 release/
 *.log
 *.local.json

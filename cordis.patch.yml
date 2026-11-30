@@ -1,0 +1,4 @@
+- insert:
+    - id: better-gui
+      name: dsh-better-gui
+      config: {}

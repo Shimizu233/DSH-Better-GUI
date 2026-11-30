@@ -1,0 +1,75 @@
+{
+  "name": "dsh-better-gui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A unified, modular collection of local DeepSeek Harness enhancements.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": "./dist/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
+    "build": "npm run typecheck && tsc -p tsconfig.host.json && node tools/build-client.mjs && node tools/check-dist.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "doctor": "dsh-plugin doctor .",
+    "verify": "dsh-plugin verify . --no-mount"
+  },
+  "engines": {
+    "node": ">=22.5",
+    "dsh": ">=0.2.3-0 <0.3.0-0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0-alpha.2",
+    "@deepseek-ai/schemastery": "~3.20.0-alpha.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "dsh-plugin-toolkit": "0.23.1",
+    "esbuild": "^0.25.12",
+    "jsdom": "^27.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "typescript"
+  ],
+  "author": "Shimizu233",
+  "license": "MIT"
+}
