@@ -12,23 +12,23 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Context } from '@deepseek-ai/cordis'
 
 /** 同源路由前缀；浏览器半边用同一个常量。 */
 const ROUTE = '/neko-hero-api'
 
-/**
- * @typedef {Object} HeroState
- * @property {string} badgeText
- * @property {number} badgeSize
- * @property {string} headlineText
- * @property {number} headlineSize
- * @property {string[]} headlinePresets
- * @property {boolean} rotatePresets
- * @property {number} holdSeconds
- */
+interface HeroState {
+  badgeText: string
+  badgeSize: number
+  headlineText: string
+  headlineSize: number
+  headlinePresets: string[]
+  rotatePresets: boolean
+  holdSeconds: number
+}
 
-/** @param {unknown} error */
-function errorMessage(error) {
+function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
@@ -65,13 +65,13 @@ const MAX_PRESETS = 20
 
 /**
  * 把一个数值夹进闭区间并取整。
- * @param {unknown} value 任意输入。
- * @param {number} fallback 非数值时使用的默认值。
- * @param {number} min 下界（含）。
- * @param {number} max 上界（含）。
+ * @param value 任意输入。
+ * @param fallback 非数值时使用的默认值。
+ * @param min 下界（含）。
+ * @param max 上界（含）。
  * @returns 夹紧后的整数。
  */
-function clampInt(value, fallback, min, max) {
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   const num = typeof value === 'number' ? value : Number.NaN
   if (!Number.isFinite(num)) return fallback
   return Math.min(max, Math.max(min, Math.round(num)))
@@ -79,11 +79,11 @@ function clampInt(value, fallback, min, max) {
 
 /**
  * 把停留秒数夹进范围并对齐 0.1 秒。
- * @param {unknown} value 任意输入。
- * @param {number} fallback 非数值时的默认值。
+ * @param value 任意输入。
+ * @param fallback 非数值时的默认值。
  * @returns 一位小数的秒数。
  */
-function clampHold(value, fallback) {
+function clampHold(value: unknown, fallback: number): number {
   const num = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(num)) return fallback
   const [min, max] = RANGE.holdSeconds
@@ -92,13 +92,13 @@ function clampHold(value, fallback) {
 
 /**
  * 归一预设数组：只留非空字符串，trim、去重、限量。
- * @param {unknown} value 任意输入。
- * @returns {string[]} 干净的预设数组。
+ * @param value 任意输入。
+ * @returns 干净的预设数组。
  */
-function sanitizePresets(value) {
+function sanitizePresets(value: unknown): string[] {
   if (!Array.isArray(value)) return []
-  const seen = new Set()
-  const out = []
+  const seen = new Set<string>()
+  const out: string[] = []
   for (const item of value) {
     if (typeof item !== 'string') continue
     const text = item.trim().slice(0, MAX_HEADLINE_TEXT)
@@ -112,11 +112,11 @@ function sanitizePresets(value) {
 
 /**
  * 把任意输入归一成一份完整、可信的偏好对象。
- * @param {unknown} input 磁盘内容或请求体。
- * @returns {HeroState} 七个字段都合法的副本。
+ * @param input 磁盘内容或请求体。
+ * @returns 七个字段都合法的副本。
  */
-function sanitize(input) {
-  const src = /** @type {Partial<HeroState>} */ (input !== null && typeof input === 'object' ? input : {})
+function sanitize(input: unknown): HeroState {
+  const src = (input !== null && typeof input === 'object' ? input : {}) as Partial<HeroState>
   return {
     badgeText: typeof src.badgeText === 'string' ? src.badgeText.slice(0, MAX_BADGE_TEXT) : DEFAULTS.badgeText,
     badgeSize: clampInt(src.badgeSize, DEFAULTS.badgeSize, RANGE.badgeSize[0], RANGE.badgeSize[1]),
@@ -166,10 +166,10 @@ const MAX_BACKUPS = 10
 
 /**
  * 读一个 JSON 文件；缺失或损坏时返回 undefined，绝不因此让插件起不来。
- * @param {string} file 绝对路径。
+ * @param file 绝对路径。
  * @returns 解析结果或 undefined。
  */
-function readJson(file) {
+function readJson(file: string): unknown {
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch {
@@ -179,10 +179,10 @@ function readJson(file) {
 
 /**
  * 原子写：先写 .tmp 再改名，避免半截文件把好数据顶掉。
- * @param {string} file 目标绝对路径。
- * @param {unknown} value 可 JSON 化的内容。
+ * @param file 目标绝对路径。
+ * @param value 可 JSON 化的内容。
  */
-function writeJsonAtomic(file, value) {
+function writeJsonAtomic(file: string, value: unknown): void {
   mkdirSync(dirname(file), { recursive: true })
   const tmp = `${file}.tmp`
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
@@ -209,19 +209,19 @@ function migrateLegacy() {
 
 /**
  * 从完整偏好里切出「除了文案库以外」的部分。
- * @param {HeroState} state 完整偏好。
- * @returns {Omit<HeroState, 'headlinePresets'>} 设置对象。
+ * @param state 完整偏好。
+ * @returns 设置对象。
  */
-function settingsOf(state) {
+function settingsOf(state: HeroState): Omit<HeroState, 'headlinePresets'> {
   const { headlinePresets: _ignored, ...rest } = state
   return rest
 }
 
 /**
  * 在覆盖文案库之前，把旧内容留一份底（上限 MAX_BACKUPS 份）。
- * @param {string[]} previous 旧文案数组。
+ * @param previous 旧文案数组。
  */
-function snapshotPresets(previous) {
+function snapshotPresets(previous: string[]): void {
   const dir = backupsDir()
   try {
     mkdirSync(dir, { recursive: true })
@@ -256,10 +256,10 @@ function readState() {
 
 /**
  * 合并写入并回读归一结果；文案库变化时先留底再原子落盘。
- * @param {unknown} patch 要覆盖的字段（可为部分）。
- * @returns {HeroState} 落盘后的完整偏好。
+ * @param patch 要覆盖的字段（可为部分）。
+ * @returns 落盘后的完整偏好。
  */
-function writeState(patch) {
+function writeState(patch: unknown): HeroState {
   const previous = readState()
   const next = sanitize({ ...previous, ...(patch !== null && typeof patch === 'object' ? patch : {}) })
 
@@ -275,10 +275,10 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0000:
 
 /**
  * 从 Host 头里取出主机名（去掉端口与 IPv6 方括号以外的东西）。
- * @param {unknown} raw 原始 Host 头。
+ * @param raw 原始 Host 头。
  * @returns 小写主机名。
  */
-function hostnameOf(raw) {
+function hostnameOf(raw: unknown): string {
   const host = String(raw).trim().toLowerCase()
   if (host.startsWith('[')) {
     const end = host.indexOf(']')
@@ -291,10 +291,10 @@ function hostnameOf(raw) {
 /**
  * 拒绝非本机来源：Host 头不是回环字面量就当作跨站访问。
  * 只看 Host 不认域名，因此 DNS rebinding 也过不去。
- * @param {import('node:http').IncomingMessage} req 请求对象。
+ * @param req 请求对象。
  * @returns 是回环请求时为 true。
  */
-function isLoopbackRequest(req) {
+function isLoopbackRequest(req: IncomingMessage): boolean {
   const raw = String((req && req.headers && req.headers.host) || '')
   if (raw === '') return true
   return LOOPBACK_HOSTS.has(hostnameOf(raw))
@@ -302,15 +302,14 @@ function isLoopbackRequest(req) {
 
 /**
  * 读完整个请求体。
- * @param {import('node:http').IncomingMessage} req 请求对象。
+ * @param req 请求对象。
  * @returns UTF-8 文本；超过 64KB 时拒绝。
  */
-function readBody(req) {
+function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
-    /** @type {Buffer[]} */
-    const chunks = []
+    const chunks: Buffer[] = []
     let size = 0
-    req.on('data', (chunk) => {
+    req.on('data', (chunk: Buffer) => {
       size += chunk.length
       if (size > 65536) {
         reject(new Error('body too large'))
@@ -326,11 +325,11 @@ function readBody(req) {
 
 /**
  * 回一个 JSON 响应。
- * @param {import('node:http').ServerResponse} res 响应对象。
- * @param {number} status HTTP 状态码。
- * @param {unknown} value 可 JSON 化的负载。
+ * @param res 响应对象。
+ * @param status HTTP 状态码。
+ * @param value 可 JSON 化的负载。
  */
-function sendJson(res, status, value) {
+function sendJson(res: ServerResponse, status: number, value: unknown): void {
   const body = JSON.stringify(value)
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -342,10 +341,10 @@ function sendJson(res, status, value) {
 
 /**
  * 路由处理器：GET 读偏好，POST 合并写偏好。
- * @param {import('node:http').IncomingMessage} req 请求对象。
- * @param {import('node:http').ServerResponse} res 响应对象。
+ * @param req 请求对象。
+ * @param res 响应对象。
  */
-async function handle(req, res) {
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!isLoopbackRequest(req)) {
     sendJson(res, 403, { ok: false, error: 'neko-hero 只接受本机请求' })
     return
@@ -375,11 +374,11 @@ async function handle(req, res) {
 
 /**
  * 挂载路由；webServer 缺失或稍后到位都由 ctx.inject 负责，不构成硬依赖。
- * @param {import('@deepseek-ai/cordis').Context} ctx 插件上下文。
+ * @param ctx 插件上下文。
  */
-export function apply(ctx) {
+export function apply(ctx: Context): void {
   ctx.inject(['webServer'], (child) => {
-    const webServer = /** @type {{register: (route: {kind: string, path: string, handler: typeof handle}) => unknown} | undefined} */ (child.get('webServer'))
+    const webServer = child.get('webServer') as {register: (route: {kind: string, path: string, handler: typeof handle}) => unknown} | undefined
     if (webServer === undefined) return
     child.effect(() => {
       const registration = webServer.register({ kind: 'exact', path: ROUTE, handler: handle })

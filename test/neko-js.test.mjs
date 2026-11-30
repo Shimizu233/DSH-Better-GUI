@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -15,9 +14,8 @@ globalThis.window = {
   matchMedia: () => ({matches: false}),
 };
 globalThis.fetch = async () => ({ok: false});
-const require = createRequire(import.meta.url);
-const client = require('../client/modules/neko-hero.cjs');
-const host = await import('../src/modules/neko-hero.js');
+const client = await import('../client/modules/neko-hero.ts');
+const host = await import('../src/modules/neko-hero.ts');
 
 test('neko Client preserves CSS, presets, graphemes and migration behavior', () => {
   const api = client.__test;

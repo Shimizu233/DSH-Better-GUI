@@ -1,30 +1,30 @@
-    const React = require('react')
+    import * as React from 'react'
+    import type { EffectContext, SlotRegistry } from '../contracts'
     const h = React.createElement
 
-    /**
-     * @typedef {Object} HeroAppearance
-     * @property {string} badgeText
-     * @property {number} badgeSize
-     * @property {string} headlineText
-     * @property {number} headlineSize
-     */
+    export interface HeroAppearance {
+      badgeText: string
+      badgeSize: number
+      headlineText: string
+      headlineSize: number
+    }
 
-    /**
-     * @typedef {Object} HeroExtras
-     * @property {string[]} headlinePresets
-     * @property {boolean} rotatePresets
-     * @property {number} holdSeconds
-     */
+    export interface HeroExtras {
+      headlinePresets: string[]
+      rotatePresets: boolean
+      holdSeconds: number
+    }
 
-    /** @typedef {HeroAppearance & HeroExtras} HeroState */
+    export type HeroState = HeroAppearance & HeroExtras
 
-    /**
-     * @typedef {Object} TypewriterOptions
-     * @property {number} [startIndex]
-     * @property {boolean} [skipTyping]
-     */
+    export interface TypewriterOptions {
+      startIndex?: number
+      skipTyping?: boolean
+    }
 
-    /** @typedef {{pushBack?: boolean}} AdoptionOptions */
+    interface AdoptionOptions {
+      pushBack?: boolean
+    }
 
     /** 与宿主半边一致的偏好路由。 */
     const API = '/neko-hero-api'
@@ -32,7 +32,7 @@
     const PLUGIN = '@local/dsh-neko-hero'
 
     /** 客户端镜像的默认值，必须与 index.js 的 DEFAULTS 一致。 */
-    const DEFAULTS = /** @type {HeroAppearance} */ ({ badgeText: '猫娘版', badgeSize: 12, headlineText: '', headlineSize: 30 })
+    const DEFAULTS: HeroAppearance = { badgeText: '猫娘版', badgeSize: 12, headlineText: '', headlineSize: 30 }
     /** 数值滑杆的可选范围。 */
     const RANGE = { badgeSize: [8, 72], headlineSize: [12, 96] }
     /** 文本字段上限：角标要短，标题允许写几轮播句。 */
@@ -101,9 +101,9 @@
     ].join('')
 
     /** 当前偏好（模块级单例：皮肤与设置页共享同一份）。 */
-    let state = { ...DEFAULTS }
+    let state: HeroAppearance = { ...DEFAULTS }
     /** 订阅者集合，设置页用它跟随实时变化。 */
-    const subscribers = new Set()
+    const subscribers = new Set<() => void>()
     /**
      * 三张样式表：
      *  skinEl  —— 角标与标题的字号/隐藏规则，随偏好变化
@@ -111,12 +111,9 @@
      *  uiEl    —— 设置页界面样式
      * 拆开是为了打字过程中不要整张皮肤表反复重建。
      */
-    /** @type {HTMLStyleElement | null} */
-    let skinEl = null
-    /** @type {HTMLStyleElement | null} */
-    let typeEl = null
-    /** @type {HTMLStyleElement | null} */
-    let uiEl = null
+    let skinEl: HTMLStyleElement | null = null
+    let typeEl: HTMLStyleElement | null = null
+    let uiEl: HTMLStyleElement | null = null
     /** 防抖写盘句柄。 */
     let saveTimer = 0
     /** 是否已经发起过首次读取。 */
@@ -128,26 +125,25 @@
     /** 每句停留多少秒。 */
     let holdSeconds = readHoldSeconds()
     /** 打字机的计时器集合、代次（换代即作废旧链路）与当前词组签名。 */
-    const twTimers = new Set()
+    const twTimers = new Set<ReturnType<typeof setTimeout>>()
     let twGeneration = 0
     let twSignature = ''
     /** 当前已「敲出来」的文字。 */
     let typedText = ''
     /** 打字机正在跑的词组、当前下标与所处阶段（typing / holding / erasing / gap）。 */
-    /** @type {string[]} */
-    let twPhrases = []
+    let twPhrases: string[] = []
     let twIndex = 0
-    let twPhase = ''
+    let twPhase: '' | 'typing' | 'holding' | 'erasing' | 'gap' = ''
 
     /**
      * 把数值夹进闭区间并取整。
-     * @param {unknown} value 任意输入。
-     * @param {number} fallback 非数值时的默认值。
-     * @param {number} min 下界（含）。
-     * @param {number} max 上界（含）。
+     * @param value 任意输入。
+     * @param fallback 非数值时的默认值。
+     * @param min 下界（含）。
+     * @param max 上界（含）。
      * @returns 夹紧后的整数。
      */
-    function clampInt(value, fallback, min, max) {
+    function clampInt(value: unknown, fallback: number, min: number, max: number): number {
       const num = typeof value === 'number' ? value : Number.NaN
       if (!Number.isFinite(num)) return fallback
       return Math.min(max, Math.max(min, Math.round(num)))
@@ -163,8 +159,8 @@
         if (raw === null || raw === '') return []
         const list = JSON.parse(raw)
         if (!Array.isArray(list)) return []
-        const seen = new Set()
-        const out = []
+        const seen = new Set<string>()
+        const out: string[] = []
         for (const item of list) {
           if (typeof item !== 'string') continue
           const text = item.trim().slice(0, MAX_HEADLINE_TEXT)
@@ -181,9 +177,9 @@
 
     /**
      * 写回自建预设；浏览器拒绝写入时只影响下次打开，本次仍可用。
-     * @param {string[]} list 完整预设数组。
+     * @param list 完整预设数组。
      */
-    function writePresets(list) {
+    function writePresets(list: string[]): void {
       try {
         window.localStorage.setItem(PRESET_KEY, JSON.stringify(list))
       } catch {
@@ -193,13 +189,13 @@
 
     /**
      * 归一预设数组，规则与宿主半边一致。
-     * @param {unknown} value 任意输入。
-     * @returns {string[]} 干净的预设数组。
+     * @param value 任意输入。
+     * @returns 干净的预设数组。
      */
-    function sanitizePresets(value) {
+    function sanitizePresets(value: unknown): string[] {
       if (!Array.isArray(value)) return []
-      const seen = new Set()
-      const out = []
+      const seen = new Set<string>()
+      const out: string[] = []
       for (const item of value) {
         if (typeof item !== 'string') continue
         const text = item.trim().slice(0, MAX_HEADLINE_TEXT)
@@ -246,9 +242,9 @@
 
     /**
      * 写回「轮播全部预设」开关。
-     * @param {boolean} value 新状态。
+     * @param value 新状态。
      */
-    function writeRotateFlag(value) {
+    function writeRotateFlag(value: boolean): void {
       try {
         window.localStorage.setItem(ROTATE_KEY, value ? '1' : '0')
       } catch {
@@ -259,10 +255,10 @@
     /**
      * 把停留秒数夹进范围并对齐到 0.1 秒。
      * 单独于 clampInt 存在：滑杆是小数粒度，取整会把 3.4 吃成 3。
-     * @param {unknown} value 任意输入。
+     * @param value 任意输入。
      * @returns 一位小数的秒数。
      */
-    function clampHold(value) {
+    function clampHold(value: unknown): number {
       const num = typeof value === 'number' ? value : Number(value)
       if (!Number.isFinite(num)) return HOLD_DEFAULT
       const clamped = Math.min(HOLD_RANGE[1], Math.max(HOLD_RANGE[0], num))
@@ -271,10 +267,10 @@
 
     /**
      * 秒数的显示形态：整数不带小数点，其余保留一位。
-     * @param {number} value 秒数。
+     * @param value 秒数。
      * @returns 展示用字符串。
      */
-    function formatHold(value) {
+    function formatHold(value: number): string {
       return Number.isInteger(value) ? String(value) : value.toFixed(1)
     }
 
@@ -294,9 +290,9 @@
 
     /**
      * 写回每句停留秒数。
-     * @param {number} value 新秒数。
+     * @param value 新秒数。
      */
-    function writeHoldSeconds(value) {
+    function writeHoldSeconds(value: number): void {
       try {
         window.localStorage.setItem(HOLD_KEY, String(value))
       } catch {
@@ -306,11 +302,11 @@
 
     /**
      * 归一化一份偏好，规则与宿主半边一致。
-     * @param {unknown} input 服务端返回的对象或本地部分补丁。
-     * @returns {HeroAppearance} 四个字段都合法的副本。
+     * @param input 服务端返回的对象或本地部分补丁。
+     * @returns 四个字段都合法的副本。
      */
-    function sanitize(input) {
-      const src = /** @type {Partial<HeroAppearance>} */ (input !== null && typeof input === 'object' ? input : {})
+    function sanitize(input: unknown): HeroAppearance {
+      const src = (input !== null && typeof input === 'object' ? input : {}) as Partial<HeroAppearance>
       return {
         badgeText: typeof src.badgeText === 'string' ? src.badgeText.slice(0, MAX_BADGE_TEXT) : DEFAULTS.badgeText,
         badgeSize: clampInt(src.badgeSize, DEFAULTS.badgeSize, RANGE.badgeSize[0], RANGE.badgeSize[1]),
@@ -321,10 +317,10 @@
 
     /**
      * 把一段文字转成安全的 CSS 字符串字面量。
-     * @param {unknown} value 原文。
+     * @param value 原文。
      * @returns 可直接放进 `content:` 的双引号字面量。
      */
-    function cssQuote(value) {
+    function cssQuote(value: unknown): string {
       const escaped = String(value)
         .replace(/\\/g, '\\\\')
         .replace(/"/g, '\\"')
@@ -335,10 +331,10 @@
 
     /**
      * 把标题文案拆成轮播句组；`|` 分隔，最多 8 句。
-     * @param {unknown} value 原始输入。
+     * @param value 原始输入。
      * @returns 非空句子数组（空输入得到空数组）。
      */
-    function splitHeadline(value) {
+    function splitHeadline(value: unknown): string[] {
       return String(value)
         .split('|')
         .map((part) => part.trim())
@@ -354,11 +350,11 @@
      * 覆盖成空（曾表现为「点了文案标题直接消失」）。因此自定义标题一律走
      * `::before`——皮肤没占用它——原有光标继续跟着新文字闪。
      *
-     * @param {HeroAppearance} s 归一后的偏好。
+     * @param s 归一后的偏好。
      * @returns CSS 文本。
      */
-    function buildSkin(s) {
-      const parts = []
+    function buildSkin(s: HeroAppearance): string {
+      const parts: string[] = []
 
       // 角标：原文案 12px/18px、内边距 1px 7px 0。放大时按比例给内边距，
       // 否则字变大、左右留白不变会显得挤在胶囊里。
@@ -404,12 +400,12 @@
     /**
      * 当前该显示哪几句：优先「轮播全部预设」，否则用输入框自己的文案。
      * 两条路径都支持用 | 拆成多句。
-     * @param {HeroAppearance} s 要计算的偏好（默认取当前生效值）。
-     * @returns {string[]} 词组；空数组表示不接管，交还系统/皮肤。
+     * @param s 要计算的偏好（默认取当前生效值）。
+     * @returns 词组；空数组表示不接管，交还系统/皮肤。
      */
-    function headlinePhrases(s = state) {
+    function headlinePhrases(s: HeroAppearance = state): string[] {
       if (rotatePresets && presets.length > 0) {
-        const out = []
+        const out: string[] = []
         for (const preset of presets) {
           for (const phrase of splitHeadline(preset)) {
             out.push(phrase)
@@ -439,9 +435,9 @@
 
     /**
      * 本地立即生效（拖动滑杆时不等待写盘）。
-     * @param {Partial<HeroAppearance>} patch 部分偏好。
+     * @param patch 部分偏好。
      */
-    function applyLocal(patch) {
+    function applyLocal(patch: Partial<HeroAppearance>): void {
       state = sanitize({ ...state, ...patch })
       applySkin()
       syncHeadline()
@@ -470,9 +466,9 @@
 
     /**
      * 把当前进度写进 typeEl；空串等于撤掉 ::before。
-     * @param {string} value 已敲出的文字。
+     * @param value 已敲出的文字。
      */
-    function renderTyped(value) {
+    function renderTyped(value: string): void {
       typedText = value
       if (typeEl === null) return
       if (value === '') {
@@ -495,11 +491,11 @@
 
     /**
      * 排一个只属于本代次的定时器。
-     * @param {() => void} fn 回调。
-     * @param {number} delay 毫秒。
-     * @param {number} token 代次。
+     * @param fn 回调。
+     * @param delay 毫秒。
+     * @param token 代次。
      */
-    function scheduleType(fn, delay, token) {
+    function scheduleType(fn: () => void, delay: number, token: number): void {
       const timer = setTimeout(() => {
         twTimers.delete(timer)
         if (token === twGeneration) fn()
@@ -509,10 +505,10 @@
 
     /**
      * 按字符簇切分，避免把 emoji / 组合字拆成半个。
-     * @param {string} value 原文。
-     * @returns {string[]} 字符簇数组。
+     * @param value 原文。
+     * @returns 字符簇数组。
      */
-    function splitGraphemes(value) {
+    function splitGraphemes(value: string): string[] {
       if (typeof Intl.Segmenter === 'function') {
         const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
         return Array.from(segmenter.segment(value), ({ segment }) => segment)
@@ -524,10 +520,10 @@
      * 打字机主循环：敲出来 → 停一会儿 → 逐字删掉 → 下一句。
      * 打字节奏与皮肤一致；「停一会儿」的时长由每句停留滑杆决定。
      * 减少动态效果时直接静态显示，不跑动画。
-     * @param {string[]} phrases 词组。
-     * @param {TypewriterOptions} options 可选：startIndex 从第几句开始；skipTyping 直接整句显示（改停留时长时用，避免重敲）。
+     * @param phrases 词组。
+     * @param options 可选：startIndex 从第几句开始；skipTyping 直接整句显示（改停留时长时用，避免重敲）。
      */
-    function startTypewriter(phrases, options = {}) {
+    function startTypewriter(phrases: string[], options: TypewriterOptions = {}): void {
       clearTypewriter()
       const token = twGeneration
       twPhrases = phrases
@@ -542,7 +538,7 @@
         return
       }
 
-      const eraseThen = (/** @type {string[]} */ graphemes, /** @type {() => void} */ onDone) => {
+      const eraseThen = (graphemes: string[], onDone: () => void): void => {
         twPhase = 'erasing'
         let left = graphemes.length
         const step = () => {
@@ -554,7 +550,7 @@
         scheduleType(step, DELETE_DELAY_MS, token)
       }
 
-      const holdThenErase = (/** @type {string[]} */ graphemes) => {
+      const holdThenErase = (graphemes: string[]): void => {
         twPhase = 'holding'
         scheduleType(
           () => eraseThen(graphemes, () => scheduleType(next, SEGMENT_GAP_MS, token)),
@@ -563,7 +559,7 @@
         )
       }
 
-      const typePhrase = (/** @type {string} */ text) => {
+      const typePhrase = (text: string): void => {
         twPhase = 'typing'
         const graphemes = splitGraphemes(text)
         let length = 0
@@ -597,9 +593,9 @@
 
     /**
      * 调整每句停留时长；若此刻正停在某句上，立刻按新时长重排这次停留。
-     * @param {unknown} value 秒。
+     * @param value 秒。
      */
-    function setHoldSeconds(value) {
+    function setHoldSeconds(value: unknown): void {
       const next = clampHold(value)
       if (holdSeconds === next) return
       holdSeconds = next
@@ -654,10 +650,10 @@
     /**
      * 采用宿主返回的预设/开关/停留时长。
      * 旧宿主没有这三个字段——此时保持浏览器里的值不动，行为与升级前一致。
-     * @param {Partial<HeroState>} raw 宿主返回的原始对象。
-     * @param {AdoptionOptions} options pushBack 为 true 时，把浏览器里的值迁移上传。
+     * @param raw 宿主返回的原始对象。
+     * @param options pushBack 为 true 时，把浏览器里的值迁移上传。
      */
-    function adoptServerExtras(raw, options = {}) {
+    function adoptServerExtras(raw: Partial<HeroState>, options: AdoptionOptions = {}): void {
       const hasPresets = Array.isArray(raw.headlinePresets)
       const serverPresets = hasPresets ? sanitizePresets(raw.headlinePresets) : []
 
@@ -679,9 +675,9 @@
 
     /**
      * 把当前输入存成一条预设（与「不修改」平级）。
-     * @param {unknown} raw 输入框里的原文。
+     * @param raw 输入框里的原文。
      */
-    function savePreset(raw) {
+    function savePreset(raw: unknown): void {
       const text = String(raw).trim().slice(0, MAX_HEADLINE_TEXT)
       if (text === '' || presets.includes(text) || presets.length >= MAX_PRESETS) return
       presets = [...presets, text]
@@ -695,9 +691,9 @@
 
     /**
      * 删掉一条预设；只动预设列表，不改当前生效的文案。
-     * @param {string} text 预设原文。
+     * @param text 预设原文。
      */
-    function deletePreset(text) {
+    function deletePreset(text: string): void {
       const next = presets.filter((item) => item !== text)
       if (next.length === presets.length) return
       presets = next
@@ -710,9 +706,9 @@
 
     /**
      * 切换「轮播全部预设」。
-     * @param {unknown} value 新状态。
+     * @param value 新状态。
      */
-    function setRotatePresets(value) {
+    function setRotatePresets(value: unknown): void {
       const next = value === true
       if (rotatePresets === next) return
       rotatePresets = next
@@ -724,9 +720,9 @@
 
     /**
      * 应用一处改动：先本地生效，再防抖落盘。
-     * @param {Partial<HeroAppearance>} patch 部分偏好。
+     * @param patch 部分偏好。
      */
-    function update(patch) {
+    function update(patch: Partial<HeroAppearance>): void {
       applyLocal(patch)
       if (saveTimer !== 0) clearTimeout(saveTimer)
       saveTimer = setTimeout(() => {
@@ -755,12 +751,12 @@
 
     /**
      * 一行设置项的外壳。
-     * @param {string} title 标题。
-     * @param {string} desc 说明。
-     * @param {import('react').ReactNode} children 控件。
+     * @param title 标题。
+     * @param desc 说明。
+     * @param children 控件。
      * @returns 行元素。
      */
-    function row(title, desc, children) {
+    function row(title: string, desc: string, children: React.ReactNode): React.ReactNode {
       return h(
         'div',
         { className: 'nk-row', key: title },
@@ -989,9 +985,9 @@
 
     /**
      * 挂载皮肤与设置页。
-     * @param {import('../contracts').EffectContext & {get: (key: string) => import('../contracts').SlotRegistry | undefined}} ctx 插件上下文。
+     * @param ctx 插件上下文。
      */
-    function apply(ctx) {
+    export function apply(ctx: EffectContext & {get: (key: string) => SlotRegistry | undefined}): void {
       // 界面样式（静态）与皮肤（随偏好变化）分开两张表，避免拖动滑杆时反复重写界面 CSS。
       uiEl = document.createElement('style')
       uiEl.dataset.plugin = PLUGIN
@@ -1039,11 +1035,10 @@
       )
     }
 
-    exports.apply = apply
     // 等 slots 服务就位再 apply：本包的样式与设置页都依赖它。
-    exports.inject = ['slots']
+    export const inject = ['slots']
     // 纯函数与预设读写暴露给 node --test 做回归（宿主不消费）。
-    exports.__test = {
+    export const __test = {
       buildSkin,
       splitHeadline,
       sanitize,
