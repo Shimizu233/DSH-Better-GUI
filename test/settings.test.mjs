@@ -59,7 +59,7 @@ test('dbg mounts one unified settings section with seven modules', async () => {
   assert.equal(host.slot('settings.section').definition.id, 'better-gui');
   assert.equal(panel.queryAll('[data-dbg-module]').length, 7);
   assert.match(panel.text(), /Sidebar row visibility/);
-  assert.match(panel.text(), /Not migrated/);
+  assert.doesNotMatch(panel.text(), /Not migrated/);
   assert.match(panel.text(), /角标文案/);
   assert.ok(document.getElementById('dsh-better-gui-sidebar'));
 

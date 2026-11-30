@@ -3,6 +3,7 @@ import type { ModuleId } from '../src/config.js';
 import type { ConfigForm, SettingsPathOp } from './contracts';
 import { NekoHeroSection } from './modules/neko-hero';
 import { AutoReviewSettings } from './modules/auto-default';
+import { DerivedPresetsSettings } from './modules/derived-presets';
 import {
   DEFAULT_SIDEBAR_VISIBILITY,
   SidebarShortcuts,
@@ -66,6 +67,24 @@ export const dictionaries = {
     'noAuth.warning': '关闭模块后，官方令牌与来源围栏立即恢复。现有页面可能需要重新认证。',
     'derived.title': '自定义预设',
     'derived.description': '只替换 Prompt，其余能力动态追随上游标准模式。',
+    'derived.help': '替换模式使用你的完整人格前缀；追加模式保留官方前缀并追加你的文本。保存后立即更新模式列表，新会话使用新版本；已有会话可重新切换模式来接续。预设只保存在本机，不进入插件仓库。',
+    'derived.loading': '正在读取本机预设…',
+    'derived.empty': '还没有自定义预设。先添加一条，再填写 ID、名称与 Prompt。',
+    'derived.id': '模式 ID（小写字母、数字与连字符）',
+    'derived.name': '显示名称',
+    'derived.mode': 'Prompt 写入方式',
+    'derived.replace': '替换人格前缀',
+    'derived.append': '追加到官方人格之后',
+    'derived.prompt': 'Prompt 内容',
+    'derived.promptPlaceholder': '输入这个模式的私人 Prompt…',
+    'derived.delete': '删除此预设',
+    'derived.add': '添加预设',
+    'derived.save': '保存并应用',
+    'derived.saving': '正在保存并注册…',
+    'derived.saved': '预设已保存并应用。',
+    'derived.reload': '重新读取',
+    'derived.customName': '自定义模式',
+    'derived.invalid': '请检查：ID 仅含小写字母、数字和连字符；ID 不可重复，名称和 Prompt 不能为空。',
     'workspace.title': '工作区打开目录',
     'workspace.description': '把工作区悬浮卡的复制行为改为打开目录，并支持窗口置前。',
   },
@@ -104,6 +123,24 @@ export const dictionaries = {
     'noAuth.warning': 'Disabling this module restores the official token and source-fence behavior. Open pages may need to authenticate again.',
     'derived.title': 'Custom presets',
     'derived.description': 'Replace only the prompt while tracking the upstream Standard mode tools and settings.',
+    'derived.help': 'Replace uses your complete persona prefix; Append keeps the official prefix and adds your text. Saving updates the roster immediately. New sessions use the new revision; an existing session can reselect its mode. Presets stay on this machine and never enter the package repository.',
+    'derived.loading': 'Loading local presets…',
+    'derived.empty': 'No custom presets yet. Add one, then provide its ID, name, and prompt.',
+    'derived.id': 'Mode ID (lowercase letters, digits, and hyphens)',
+    'derived.name': 'Display name',
+    'derived.mode': 'Prompt mode',
+    'derived.replace': 'Replace the persona prefix',
+    'derived.append': 'Append after the official persona',
+    'derived.prompt': 'Prompt',
+    'derived.promptPlaceholder': 'Enter the private prompt for this mode…',
+    'derived.delete': 'Delete preset',
+    'derived.add': 'Add preset',
+    'derived.save': 'Save and apply',
+    'derived.saving': 'Saving and registering…',
+    'derived.saved': 'Presets saved and applied.',
+    'derived.reload': 'Reload',
+    'derived.customName': 'Custom mode',
+    'derived.invalid': 'Check the entries: IDs contain only lowercase letters, digits, and hyphens; IDs must be unique, and names and prompts cannot be empty.',
     'workspace.title': 'Open workspace directory',
     'workspace.description': 'Open a workspace directory from its hover card and bring the window to the foreground.',
   },
@@ -116,7 +153,7 @@ const MODULES: {id: ModuleId; title: string; description: string; ready: boolean
   { id: 'autoDefault', title: 'auto.title', description: 'auto.description', ready: true },
   { id: 'modeSwitch', title: 'mode.title', description: 'mode.description', ready: true },
   { id: 'noAuth', title: 'noAuth.title', description: 'noAuth.description', ready: true },
-  { id: 'derivedPresets', title: 'derived.title', description: 'derived.description', ready: false },
+  { id: 'derivedPresets', title: 'derived.title', description: 'derived.description', ready: true },
 ];
 
 const SIDEBAR_ROWS: {key: keyof SidebarVisibility; label: string}[] = [
@@ -146,6 +183,12 @@ const CSS = `
 .dbg-check{accent-color:var(--dsw-alias-brand-primary)}
 .dbg-select{box-sizing:border-box;min-height:34px;padding:6px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}
 .dbg-code{font-family:var(--ds-font-family-code,monospace);font-size:12px;word-break:break-word}
+.dbg-input,.dbg-textarea{box-sizing:border-box;width:100%;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;padding:7px 10px}
+.dbg-textarea{min-height:220px;resize:vertical;font-family:var(--ds-font-family-code,monospace);line-height:1.55;tab-size:2}
+.dbg-button{min-height:32px;padding:5px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
+.dbg-button:disabled,.dbg-input:disabled,.dbg-textarea:disabled,.dbg-select:disabled{opacity:.55;cursor:not-allowed}
+.dbg-input:focus-visible,.dbg-textarea:focus-visible,.dbg-select:focus-visible,.dbg-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.dbg-derived{display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--dsw-alias-border-l2);padding-top:14px}
 .dbg-status{min-height:20px;margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}
 @media(max-width:640px){.dbg-card__head{gap:12px}}
 `;
@@ -243,6 +286,7 @@ export function SettingsPage({form, t, autoT, remote}: {
         </div> : null}
         {module.id === 'nekoHero' && enabled ? <NekoHeroSection /> : null}
         {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} remote={remote} t={autoT} /> : null}
+        {module.id === 'derivedPresets' && enabled ? <DerivedPresetsSettings t={t} /> : null}
         {module.id === 'noAuth' ? <div className="dbg-fields">
           <p className="dbg-note">{t('noAuth.warning')}</p>
           <div className="dbg-card__head">
