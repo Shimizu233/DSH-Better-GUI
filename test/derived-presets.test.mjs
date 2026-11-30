@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { apply, buildCustomDefinition, readStandardConfig } from '../src/modules/derived-presets.js';
+import { apply, buildCustomDefinition, readStandardConfig } from '../src/modules/derived-presets.ts';
 
 function withoutPersona(rows) {
   return rows.filter(row => row.id !== 'persona');
