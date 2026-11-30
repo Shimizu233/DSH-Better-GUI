@@ -1,0 +1,10 @@
+.inner/
+node_modules/
+dist/
+release/
+*.log
+*.local.json
+.env
+.env.*
+.DS_Store
+Thumbs.db
