@@ -33,8 +33,7 @@ const HIDDEN_PRESETS = new Set(['minimal', 'ptc'])
 
 const LOCKED_CODE = 'agent-preset/locked'
 
-/** @param {any} error */
-function isLockedRefusal(error) {
+function isLockedRefusal(error: any): boolean {
   if (error === null || typeof error !== 'object') return /already started/i.test(String(error))
   const code = error.code ?? error.details?.code
   if (code === LOCKED_CODE) return true
@@ -43,10 +42,9 @@ function isLockedRefusal(error) {
 }
 
 /** Serialize per-agent switches so two concurrent fallbacks cannot interleave. */
-const queues = new Map()
+const queues = new Map<string, Promise<void>>()
 
-/** @param {string} agentId @param {() => any} task */
-function enqueue(agentId, task) {
+function enqueue(agentId: string, task: () => any): Promise<any> {
   const prev = queues.get(agentId) ?? Promise.resolve()
   const run = prev.then(task, task)
   const guard = run.then(() => void 0, () => void 0)
@@ -57,11 +55,11 @@ function enqueue(agentId, task) {
 
 /**
  * Wrap one AgentPresets service instance. Idempotent per instance.
- * @param {any} ap - the live service (`ctx.agentPresets`).
- * @param {any} log - logger.
+ * @param ap - the live service (`ctx.agentPresets`).
+ * @param log - logger.
  * @returns {boolean} whether the instance is patched.
  */
-export function patchAgentPresets(ap, log) {
+export function patchAgentPresets(ap: any, log: any): boolean {
   if (ap === null || typeof ap !== 'object') return false
   if (ap.__dshModeSwitchPatched === true) return true
 
@@ -72,7 +70,7 @@ export function patchAgentPresets(ap, log) {
   }
 
   // ── 1) mid-session switching ──────────────────────────────────────────────
-  ap.select = function select(/** @type {any} */ agent, /** @type {any} */ agentPreset) {
+  ap.select = function select(agent: any, agentPreset: any) {
     const self = this
     return enqueue(agent.id, async () => {
       try {
@@ -105,11 +103,10 @@ export function patchAgentPresets(ap, log) {
   // ── 2) hidden presets (browser roster only) ───────────────────────────────
   const originalRemoteList = ap.remoteExportList
   if (typeof originalRemoteList === 'function' && HIDDEN_PRESETS.size > 0) {
-    /** @param {...any} args */
-    ap.remoteExportList = async function remoteExportList(...args) {
+    ap.remoteExportList = async function remoteExportList(...args: any[]) {
       const roster = await originalRemoteList.apply(this, args)
       if (roster === null || typeof roster !== 'object' || !Array.isArray(roster.presets)) return roster
-      return { ...roster, presets: roster.presets.filter((/** @type {any} */ row) => !HIDDEN_PRESETS.has(row?.id)) }
+      return { ...roster, presets: roster.presets.filter((row: any) => !HIDDEN_PRESETS.has(row?.id)) }
     }
   }
 
@@ -119,13 +116,12 @@ export function patchAgentPresets(ap, log) {
 }
 
 // ── tiny self-contained defineTool subset (mirrors dsh-plugin-guard) ─────────
-/** @param {any} schema */
-function hoistRequired(schema) {
+function hoistRequired(schema: any): any {
   if (!schema || typeof schema !== 'object') return schema
   if (Array.isArray(schema)) { for (const item of schema) hoistRequired(item); return schema }
   if (schema.type === 'object' && schema.properties && typeof schema.properties === 'object') {
     const required = []
-    for (const [key, prop] of Object.entries(schema.properties)) {
+    for (const [key, prop] of Object.entries(schema.properties as Record<string, any>)) {
       if (prop && prop.required === true) { delete prop.required; required.push(key) }
     }
     if (required.length > 0) schema.required = required
@@ -135,15 +131,13 @@ function hoistRequired(schema) {
   return schema
 }
 
-/** @param {any} spec */
-function compileParameters(spec) {
+function compileParameters(spec: any): any {
   return hoistRequired({ type: 'object', properties: { ...spec } })
 }
 
-/** @param {any} parameters @param {any} args */
-function validateArgs(parameters, args) {
-  const violations = /** @type {string[]} */ ([])
-  const walk = (/** @type {any} */ schema, /** @type {any} */ value, /** @type {string} */ path) => {
+function validateArgs(parameters: any, args: any): string[] {
+  const violations: string[] = []
+  const walk = (schema: any, value: any, path: string): void => {
     if (schema.type === 'object') {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         violations.push(`${path || 'value'} must be an object`); return
@@ -169,8 +163,7 @@ function validateArgs(parameters, args) {
   return violations
 }
 
-/** @param {any} options */
-function defineTool(options) {
+function defineTool(options: any): any {
   const parameters = compileParameters(options.parameters || {})
   return {
     name: options.name,
@@ -180,7 +173,7 @@ function defineTool(options) {
       schema: hoistRequired(JSON.parse(JSON.stringify(options.output.schema))),
       render: options.output.render,
     },
-    async execute(/** @type {any} */ args, /** @type {any} */ exec) {
+    async execute(args: any, exec: any) {
       const violations = validateArgs(parameters, args === undefined ? {} : args)
       if (violations.length > 0) throw new Error(`invalid arguments: ${violations.join('; ')}`)
       return options.execute(args, exec)
@@ -189,10 +182,9 @@ function defineTool(options) {
   }
 }
 
-const renderText = (/** @type {any} */ _args, /** @type {any} */ value) => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
+const renderText = (_args: any, value: any) => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
 
-/** @param {any} agentPresets */
-async function listPresetIds(agentPresets) {
+async function listPresetIds(agentPresets: any): Promise<string[]> {
   try {
     const rows = await agentPresets.list()
     return Array.isArray(rows) ? rows.map((r) => (typeof r?.id === 'string' ? r.id : '')).filter(Boolean) : []
@@ -200,7 +192,7 @@ async function listPresetIds(agentPresets) {
 }
 
 /** @param {any} agentPresets @param {any} agent */
-async function currentPresetId(agentPresets, agent) {
+async function currentPresetId(agentPresets: any, agent: any): Promise<string> {
   try {
     if (typeof agentPresets.composedPreset === 'function') {
       const p = agentPresets.composedPreset(agent.ctx)
@@ -216,11 +208,11 @@ async function currentPresetId(agentPresets, agent) {
  * Called from three places so a missed boot-time inject cannot leave the host
  * half unpatched: the ctx.inject callback, a bounded retry timer, and the tool
  * execution path.
- * @param {any} ctx
- * @param {any} log
+ * @param ctx
+ * @param log
  * @returns whether the instance is patched.
  */
-export function ensurePatched(ctx, log) {
+export function ensurePatched(ctx: any, log: any): boolean {
   try {
     const ap = ctx.get?.('agentPresets') ?? ctx.agentPresets
     return patchAgentPresets(ap, log ?? ctx.logger)
@@ -230,10 +222,9 @@ export function ensurePatched(ctx, log) {
   }
 }
 
-/** @param {any} ctx */
-export function apply(ctx) {
+export function apply(ctx: any): void {
   // ── runtime patches on the live service (survive upgrades; no file edits) ──
-  ctx.inject(['agentPresets'], (/** @type {any} */ apCtx) => {
+  ctx.inject(['agentPresets'], (apCtx: any) => {
     try {
       const ap = apCtx.agentPresets ?? apCtx.get?.('agentPresets')
       patchAgentPresets(ap, ctx.logger)
@@ -291,7 +282,7 @@ export function apply(ctx) {
       },
       render: renderText,
     },
-    async execute(/** @type {any} */ rawArgs, /** @type {any} */ exec) {
+    async execute(rawArgs: any, exec: any) {
       const args = rawArgs ?? {}
       const action = typeof args.action === 'string' && args.action !== '' ? args.action : 'switch'
       const agentPresets = ctx.get('agentPresets') ?? ctx.agentPresets

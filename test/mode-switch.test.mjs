@@ -1,5 +1,5 @@
 // Unit test for the runtime agentPresets patches (no harness needed).
-const { patchAgentPresets } = await import('../src/modules/mode-switch.js')
+const { patchAgentPresets } = await import('../src/modules/mode-switch.ts')
 
 function makeLogger() {
   return { info: (m) => console.log('  [info]', m), warn: (m) => console.log('  [warn]', m) }
