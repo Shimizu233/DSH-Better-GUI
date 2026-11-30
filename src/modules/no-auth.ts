@@ -109,17 +109,15 @@ const SAFE_METHODS = ['GET', 'HEAD']
 /** 需要剥掉的浏览器来源标记（小写，node:http 的 headers 键本来就是小写）。 */
 const SOURCE_MARKERS = ['sec-fetch-site', 'origin']
 
-/**
- * @typedef {Object} NoAuthOptions
- * @property {boolean} enabled
- * @property {boolean} allowRemote
- * @property {boolean} relaxSourceFence
- * @property {'navigation' | 'all'} relaxSourceFenceScope
- */
+export interface NoAuthOptions {
+  enabled: boolean
+  allowRemote: boolean
+  relaxSourceFence: boolean
+  relaxSourceFenceScope: 'navigation' | 'all'
+}
 
 /** 读配置：所有开关都缺省为安全值。 */
-/** @param {any} config @returns {NoAuthOptions} */
-function readOptions(config) {
+export function readOptions(config: any): NoAuthOptions {
   const source = config ?? {}
   const scope = source.relaxSourceFenceScope === undefined
     ? 'navigation'
@@ -132,8 +130,8 @@ function readOptions(config) {
   }
 }
 
-/** 判定某个请求是否在放宽范围内。 @param {any} request @param {NoAuthOptions} options */
-function shouldRelax(request, options) {
+/** 判定某个请求是否在放宽范围内。 */
+function shouldRelax(request: any, options: NoAuthOptions): boolean {
   if (options.relaxSourceFence !== true) return false
   if (options.relaxSourceFenceScope === 'all') return true
   const method = typeof request?.method === 'string' ? request.method.toUpperCase() : ''
@@ -143,9 +141,9 @@ function shouldRelax(request, options) {
 /**
  * 剥掉来源标记，返回实际删掉的条数。
  * 兼容两种形态：node:http 的普通对象 headers、以及 WHATWG `Headers` 实例。
- * @param {any} headers
+ * @param headers
  */
-function dropSourceMarkers(headers) {
+function dropSourceMarkers(headers: any): number {
   if (headers === null || typeof headers !== 'object') return 0
 
   if (typeof headers.get === 'function' && typeof headers.delete === 'function') {
@@ -172,11 +170,11 @@ function dropSourceMarkers(headers) {
 
 /**
  * 安装"放宽来源围栏"的 request 中间件。
- * @param {any} ctx - Host 插件上下文。
- * @param {NoAuthOptions} options - 已归一化的配置。
- * @param {any} logger - 上下文 logger（可能不存在）。
+ * @param ctx - Host 插件上下文。
+ * @param options - 已归一化的配置。
+ * @param logger - 上下文 logger（可能不存在）。
  */
-function installFenceRelaxation(ctx, options, logger) {
+function installFenceRelaxation(ctx: any, options: NoAuthOptions, logger: any) {
   if (typeof ctx.on !== 'function') {
     logger?.warn?.('[dsh-no-auth] ctx.on is unavailable; the browser source fence stays in place.')
     return
@@ -185,8 +183,8 @@ function installFenceRelaxation(ctx, options, logger) {
   const state = { relaxed: 0, announced: false }
 
   ctx.effect(() => {
-    /** @param request - node:http 的 IncomingMessage。 @param {any} response */
-    const listener = async (/** @type {any} */ request, response, /** @type {() => Promise<void>} */ next) => {
+    /** @param request - node:http 的 IncomingMessage。 */
+    const listener = async (request: any, response: any, next: () => Promise<void>) => {
       try {
         if (shouldRelax(request, options)) {
           const removed = dropSourceMarkers(request?.headers)
@@ -233,10 +231,10 @@ function installFenceRelaxation(ctx, options, logger) {
 
 /**
  * 应用补丁。
- * @param {any} ctx - Host 插件上下文。
- * @param {any} config - 行内 `config`，未经 schema 校验，因此这里自行兜底。
+ * @param ctx - Host 插件上下文。
+ * @param config - 行内 `config`，未经 schema 校验，因此这里自行兜底。
  */
-export function apply(ctx, config) {
+export function apply(ctx: any, config: any) {
   const options = readOptions(config)
   if (!options.enabled) return
 

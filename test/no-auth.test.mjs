@@ -5,7 +5,7 @@
  *   node test/fence.test.mjs
  */
 import assert from 'node:assert/strict'
-import { apply } from '../src/modules/no-auth.js'
+import { apply } from '../src/modules/no-auth.ts'
 
 function makeCtx(options = {}) {
   const handlers = []
