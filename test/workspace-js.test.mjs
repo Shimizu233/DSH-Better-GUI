@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createRequire } from 'node:module';
 import test from 'node:test';
 
-const require = createRequire(import.meta.url);
-const client = require('../client/modules/workspace-open-dir.cjs');
-const host = await import('../src/modules/workspace-open-dir.js');
+const client = await import('../client/modules/workspace-open-dir.ts');
+const host = await import('../src/modules/workspace-open-dir.ts');
 
 test('workspace parser accepts only copy labels carrying absolute paths', () => {
   const cases = [

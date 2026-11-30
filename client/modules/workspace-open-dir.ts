@@ -1,3 +1,5 @@
+		import type { EffectContext } from "../contracts";
+
 		// ─────────────────────────────────────────────────────────────────────────
 		// dsh-workspace-open-dir — click the sidebar workspace hover card to open
 		// the workspace directory in the OS file manager INSTEAD OF copying it,
@@ -51,18 +53,19 @@
 		/** Host endpoint that opens + raises (mounted by lib/index.js). */
 		const OPEN_ROUTE = "/dsh-workspace-open-dir/open";
 
-		/**
-		 * @typedef {Object} WorkspaceClientContext
-		 * @property {{session: {openWorkspacePath: (input: {path: string}) => Promise<unknown> | unknown}}} remote
-		 * @property {(callback: () => void | (() => void), description?: string) => void} effect
-		 */
+		export interface WorkspaceClientContext extends EffectContext {
+			remote: {
+				session: {
+					openWorkspacePath: (input: {path: string}) => Promise<unknown> | unknown;
+				};
+			};
+		}
 
 		/**
 		 * Parse a hover-card aria-label into the absolute path it carries.
 		 * @returns the raw path when the label is `<copyLabel>: <absolute path>`, else null.
-		 * @param {unknown} label
 		 */
-		function pathFromAriaLabel(label) {
+		export function pathFromAriaLabel(label: unknown): string | null {
 			if (typeof label !== "string") return null;
 			const sep = label.indexOf(": ");
 			if (sep <= 0) return null;
@@ -79,14 +82,13 @@
 		 * The card is the [role="button"] element the official copyable
 		 * HoverCard renders; nearest-match from the click target upward.
 		 */
-		function cardForTarget(/** @type {EventTarget | null} */ target) {
-			const candidate = /** @type {{closest?: (selector: string) => HTMLElement | null} | null} */ (target);
+		function cardForTarget(target: EventTarget | null): HTMLElement | null {
+			const candidate = target as {closest?: (selector: string) => HTMLElement | null} | null;
 			if (candidate === null || typeof candidate !== "object" || typeof candidate.closest !== "function") return null;
 			return candidate.closest('[role="button"][aria-label]');
 		}
 
-		/** @param {WorkspaceClientContext} ctx */
-		function apply(ctx) {
+		export function apply(ctx: WorkspaceClientContext): void {
 			/** Shared open guard: ignore gestures while a launch is in flight. */
 			let opening = false;
 
@@ -95,15 +97,14 @@
 			 * Falls back to the direct RPC when the endpoint is unavailable
 			 * so a directory that should open still opens.
 			 */
-			/** @param {string} path */
-			function openDirectory(path) {
+			function openDirectory(path: string): void {
 				if (opening) return;
 				opening = true;
 				const fallback = () => {
 					Promise.resolve(ctx.remote.session.openWorkspacePath({ path })).then(
 						(result) => {
 							opening = false;
-							const outcome = /** @type {{ok?: boolean} | null | undefined} */ (result);
+							const outcome = result as {ok?: boolean} | null | undefined;
 							if (outcome !== undefined && outcome !== null && outcome.ok === false) {
 								console.warn("[dsh-workspace-open-dir] host declined to open:", path);
 							}
@@ -135,7 +136,7 @@
 					});
 			}
 
-			const onClickCapture = (/** @type {MouseEvent} */ event) => {
+			const onClickCapture = (event: MouseEvent): void => {
 				if (event.button !== 0) return;
 				const card = cardForTarget(event.target);
 				if (card === null) return;
@@ -154,6 +155,4 @@
 			}, "dsh-workspace-open-dir: capture workspace hover card clicks");
 		}
 
-		exports.apply = apply;
-		exports.inject = ["remote", "remote.session"];
-		exports.pathFromAriaLabel = pathFromAriaLabel;
+		export const inject = ["remote", "remote.session"];

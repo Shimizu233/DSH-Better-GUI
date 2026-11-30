@@ -49,16 +49,36 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdirSync, writeFileSync, unlinkSync, appendFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Context } from "@deepseek-ai/cordis";
+
+interface PluginLogger {
+	warn?: (message: string) => void;
+	info?: (message: string) => void;
+}
+
+interface WebServerRoute {
+	kind: "exact";
+	path: string;
+	handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+}
+
+interface WebServerService {
+	register: (route: WebServerRoute) => unknown;
+}
+
+interface SessionControllerService {
+	openWorkspacePath: (input: {path: string}, signal: AbortSignal) => unknown;
+}
 
 const OPEN_ROUTE = "/dsh-workspace-open-dir/open";
 /** How long the helper waits for the folder window to appear. */
 const FIND_TIMEOUT_MS = 6000;
 /** Upper bound for the whole helper run (find + escalating raise attempts). */
 const HELPER_TIMEOUT_MS = 15000;
-let ctxLogger;
+let ctxLogger: PluginLogger | undefined;
 
-/** @param {unknown} error */
-function errorMessage(error) {
+function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
@@ -67,8 +87,8 @@ function helperDir() {
 	return join(tmpdir(), "dsh-workspace-open-dir");
 }
 
-/** Append one JSON line to raise.log; never throws. @param {Record<string, unknown>} entry */
-function logOutcome(entry) {
+/** Append one JSON line to raise.log; never throws. */
+function logOutcome(entry: Record<string, unknown>): void {
 	try {
 		const dir = helperDir();
 		mkdirSync(dir, { recursive: true });
@@ -84,9 +104,8 @@ function logOutcome(entry) {
  * `dirPath` is embedded as a single-quoted PowerShell literal; `${FIND_TIMEOUT_MS}`
  * is the find deadline. Note the script body uses only `$name` PowerShell
  * variables, so no `${...}` from PowerShell collides with this JS template.
- * @param {string} dirPath
  */
-function raiseScript(dirPath) {
+function raiseScript(dirPath: string): string {
 	const safe = dirPath.replace(/'/g, "''");
 	return `
 $ErrorActionPreference = "SilentlyContinue"
@@ -163,10 +182,10 @@ exit 4
 `.replace(/\n/g, "\r\n");
 }
 
-/** Launch the raise helper detached; fire-and-forget, never throws. @param {string} dirPath */
-function launchRaise(dirPath) {
+/** Launch the raise helper detached; fire-and-forget, never throws. */
+function launchRaise(dirPath: string): void {
 	const startedAt = new Date().toISOString();
-	let scriptPath;
+	let scriptPath: string;
 	try {
 		const dir = helperDir();
 		mkdirSync(dir, { recursive: true });
@@ -206,14 +225,13 @@ function launchRaise(dirPath) {
 	);
 }
 
-/** Loopback-only guard (the browser always comes from 127.0.0.1). @param {import('node:http').IncomingMessage} req */
-function isLoopback(req) {
+/** Loopback-only guard (the browser always comes from 127.0.0.1). */
+function isLoopback(req: IncomingMessage): boolean {
 	const a = req && req.socket && req.socket.remoteAddress;
 	return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 }
 
-/** @param {import('node:http').ServerResponse} res @param {number} status @param {Record<string, unknown>} payload */
-function json(res, status, payload) {
+function json(res: ServerResponse, status: number, payload: Record<string, unknown>): void {
 	const body = JSON.stringify(payload);
 	res.writeHead(status, {
 		"Content-Type": "application/json; charset=utf-8",
@@ -222,12 +240,12 @@ function json(res, status, payload) {
 	res.end(body);
 }
 
-/** Read one JSON body from an http request. @param {import('node:http').IncomingMessage} req */
-function readBody(req) {
+/** Read one JSON body from an http request. */
+function readBody(req: IncomingMessage): Promise<string> {
 	return new Promise((resolve) => {
 		let body = "";
-		req.on("data", (c) => {
-			body += c;
+		req.on("data", (c: unknown) => {
+			body += String(c);
 		});
 		req.on("end", () => resolve(body));
 		req.on("error", () => resolve(body));
@@ -237,10 +255,9 @@ function readBody(req) {
 export const name = "dsh-workspace-open-dir";
 export const inject = ["webServer"];
 
-/** @param {import('@deepseek-ai/cordis').Context} ctx */
-export function apply(ctx) {
+export function apply(ctx: Context): void {
 	ctxLogger = ctx.logger;
-	const webServer = ctx.get("webServer");
+	const webServer = ctx.get("webServer") as WebServerService | undefined;
 	if (webServer === void 0 || typeof webServer.register !== "function") {
 		ctxLogger?.warn?.("[dsh-workspace-open-dir] webServer unavailable; open route not registered");
 		return;
@@ -249,9 +266,8 @@ export function apply(ctx) {
 	// host service (its `session` namespace is the client-facing remote name).
 	// It is resolved per request so this row never stalls waiting for services
 	// that the host publishes later.
-	/** @param {string} dir */
-	const openWorkspacePath = (dir) => {
-		const ctrl = ctx.get("sessionController");
+	const openWorkspacePath = (dir: string): unknown => {
+		const ctrl = ctx.get("sessionController") as SessionControllerService | undefined;
 		if (ctrl === void 0 || typeof ctrl.openWorkspacePath !== "function") {
 			throw new Error("sessionController not ready");
 		}
@@ -262,7 +278,7 @@ export function apply(ctx) {
 	webServer.register({
 		kind: "exact",
 		path: OPEN_ROUTE,
-		handler: async (/** @type {import('node:http').IncomingMessage} */ req, /** @type {import('node:http').ServerResponse} */ res) => {
+		handler: async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
 			if (!isLoopback(req)) {
 				return json(res, 403, { ok: false, error: "loopback required" });
 			}
