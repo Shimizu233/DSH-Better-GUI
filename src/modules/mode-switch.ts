@@ -59,7 +59,7 @@ function enqueue(agentId: string, task: () => any): Promise<any> {
  * @param log - logger.
  * @returns {boolean} whether the instance is patched.
  */
-export function patchAgentPresets(ap: any, log: any): boolean {
+export function patchAgentPresets(ap: any, log: any, isEnabled: () => boolean = () => true): boolean {
   if (ap === null || typeof ap !== 'object') return false
   if (ap.__dshModeSwitchPatched === true) return true
 
@@ -72,6 +72,7 @@ export function patchAgentPresets(ap: any, log: any): boolean {
   // ── 1) mid-session switching ──────────────────────────────────────────────
   ap.select = function select(agent: any, agentPreset: any) {
     const self = this
+    if (!isEnabled()) return originalSelect.call(self, agent, agentPreset)
     return enqueue(agent.id, async () => {
       try {
         // Preferred path: the host's own implementation (its queue, generation
@@ -105,14 +106,27 @@ export function patchAgentPresets(ap: any, log: any): boolean {
   if (typeof originalRemoteList === 'function' && HIDDEN_PRESETS.size > 0) {
     ap.remoteExportList = async function remoteExportList(...args: any[]) {
       const roster = await originalRemoteList.apply(this, args)
+      if (!isEnabled()) return roster
       if (roster === null || typeof roster !== 'object' || !Array.isArray(roster.presets)) return roster
       return { ...roster, presets: roster.presets.filter((row: any) => !HIDDEN_PRESETS.has(row?.id)) }
     }
   }
 
   ap.__dshModeSwitchPatched = true
+  ap.__dshModeSwitchRestore = () => {
+    ap.select = originalSelect
+    if (typeof originalRemoteList === 'function') ap.remoteExportList = originalRemoteList
+    delete ap.__dshModeSwitchPatched
+    delete ap.__dshModeSwitchRestore
+  }
   log?.info?.(`[dsh-mode-switch] agentPresets patched (hidden: ${[...HIDDEN_PRESETS].join(', ') || 'none'})`)
   return true
+}
+
+export function restoreAgentPresets(ap: any): void {
+  if (ap === null || ap === undefined) return
+  const restore = ap.__dshModeSwitchRestore
+  if (typeof restore === 'function') restore()
 }
 
 // ── tiny self-contained defineTool subset (mirrors dsh-plugin-guard) ─────────
@@ -212,22 +226,23 @@ async function currentPresetId(agentPresets: any, agent: any): Promise<string> {
  * @param log
  * @returns whether the instance is patched.
  */
-export function ensurePatched(ctx: any, log: any): boolean {
+export function ensurePatched(ctx: any, log: any, isEnabled: () => boolean = () => true): boolean {
   try {
-    const ap = ctx.get?.('agentPresets') ?? ctx.agentPresets
-    return patchAgentPresets(ap, log ?? ctx.logger)
+    const ap = ctx.get?.('agentPresets')
+    return patchAgentPresets(ap, log ?? ctx.logger, isEnabled)
   } catch (error) {
     log?.warn?.(`[dsh-mode-switch] ensurePatched failed: ${String(error)}`)
     return false
   }
 }
 
-export function apply(ctx: any): void {
+export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
   // ── runtime patches on the live service (survive upgrades; no file edits) ──
   ctx.inject(['agentPresets'], (apCtx: any) => {
     try {
       const ap = apCtx.agentPresets ?? apCtx.get?.('agentPresets')
-      patchAgentPresets(ap, ctx.logger)
+      patchAgentPresets(ap, ctx.logger, isEnabled)
+      ctx.effect(() => () => restoreAgentPresets(ap), 'dsh-better-gui: restore agent preset service')
     } catch (error) {
       ctx.logger?.warn?.(`[dsh-mode-switch] agentPresets patch failed: ${String(error)}`)
     }
@@ -238,13 +253,13 @@ export function apply(ctx: any): void {
   let attempts = 0
   const timer = setInterval(() => {
     attempts += 1
-    if (ensurePatched(ctx, ctx.logger) || attempts >= 40) clearInterval(timer)
+    if (ensurePatched(ctx, ctx.logger, isEnabled) || attempts >= 40) clearInterval(timer)
   }, 1500)
   if (typeof timer.unref === 'function') timer.unref()
   ctx.effect(() => () => clearInterval(timer), 'dsh-mode-switch: agentPresets patch retry')
 
   // ── the model-facing tool ─────────────────────────────────────────────────
-  const tools = ctx.tools ?? ctx.get('tools')
+  const tools = ctx.get('tools')
   if (tools === void 0) {
     ctx.logger?.warn?.('[dsh-mode-switch] tools service unavailable at apply time')
     return
@@ -284,8 +299,9 @@ export function apply(ctx: any): void {
     },
     async execute(rawArgs: any, exec: any) {
       const args = rawArgs ?? {}
+      if (!isEnabled()) return {ok: false, message: 'mode_switch: Better GUI module is disabled'}
       const action = typeof args.action === 'string' && args.action !== '' ? args.action : 'switch'
-      const agentPresets = ctx.get('agentPresets') ?? ctx.agentPresets
+      const agentPresets = ctx.get('agentPresets')
       if (agentPresets === void 0) return { ok: false, message: 'mode_switch: agentPresets service unavailable' }
       // Guarantee the mid-session wrapper is installed before we use the service
       // (covers a boot where the inject callback did not run).

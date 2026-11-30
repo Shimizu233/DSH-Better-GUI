@@ -14,7 +14,7 @@
     } catch { /* fall back to inline rendering */ }
 
     // ---------------------------------------------------------------- styles
-    const STYLE_ID = `dsh-mode-switch/chip.css`
+    const STYLE_ID = `dsh-better-gui/mode-switch.css`
     const CSS = `
 .dms-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:13px;
   border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.35));background:transparent;color:inherit;
@@ -35,14 +35,16 @@
 .dms-note{font-size:11px;opacity:.75;padding:5px 8px}
 .dms-note[data-error="true"]{color:var(--dsw-alias-state-error-primary,#e5645b);opacity:1}
 `
-    function ensureStyle() {
-      if (typeof document === `undefined`) return
-      if (document.querySelector(`style[data-plugin-css="${STYLE_ID}"]`) !== null) return
+    function ensureStyle(): HTMLStyleElement | null {
+      if (typeof document === `undefined`) return null
+      const existing = document.querySelector<HTMLStyleElement>(`style[data-plugin-css="${STYLE_ID}"]`)
+      if (existing !== null) return existing
       const tag = document.createElement(`style`)
-      tag.dataset.plugin = `dsh-mode-switch`
+      tag.dataset.plugin = `dsh-better-gui`
       tag.dataset.pluginCss = STYLE_ID
       tag.textContent = CSS
       document.head.appendChild(tag)
+      return tag
     }
 
     // ------------------------------------------------------------- constants
@@ -254,8 +256,8 @@
     // ----------------------------------------------------------------- plugin
     export const inject = [`slots`, `sessions`, `remote`, `remote.agentPresets`]
 
-    export function apply(ctx: any) {
-      ensureStyle()
+    export function mountModeSwitch(ctx: any): () => void {
+      const style = ensureStyle()
 
       const listPresets = () => ctx.remote.agentPresets.list()
       const selectPreset = (id: string, preset: string) => ctx.remote.agentPresets.select(id, preset)
@@ -280,13 +282,19 @@
 
       // Register through the slot's own injector, mirroring how shipped and
       // community plugins mount header entries.
-      if (typeof ctx.slots.inject === `function`) {
-        ctx.slots.inject(`conversation.session.header.actions`, register)
-      } else {
-        ctx.effect(() => register(), `dsh-mode-switch: header chip`)
-      }
+      const unregister = typeof ctx.slots.inject === `function`
+        ? ctx.slots.inject(`conversation.session.header.actions`, register)
+        : register()
 
       try {
         console.info(`[dsh-mode-switch] header mode chip registered`)
       } catch { /* console may be unavailable */ }
+      return () => {
+        if (typeof unregister === 'function') unregister()
+        style?.remove()
+      }
+    }
+
+    export function apply(ctx: any): void {
+      ctx.effect(() => mountModeSwitch(ctx), 'dsh-better-gui: mode switch chip')
     }

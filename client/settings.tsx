@@ -96,7 +96,7 @@ const MODULES: {id: ModuleId; title: string; description: string; ready: boolean
   { id: 'workspaceOpenDir', title: 'workspace.title', description: 'workspace.description', ready: true },
   { id: 'nekoHero', title: 'neko.title', description: 'neko.description', ready: true },
   { id: 'autoDefault', title: 'auto.title', description: 'auto.description', ready: true },
-  { id: 'modeSwitch', title: 'mode.title', description: 'mode.description', ready: false },
+  { id: 'modeSwitch', title: 'mode.title', description: 'mode.description', ready: true },
   { id: 'noAuth', title: 'noAuth.title', description: 'noAuth.description', ready: false },
   { id: 'derivedPresets', title: 'derived.title', description: 'derived.description', ready: false },
 ];

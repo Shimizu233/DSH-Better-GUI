@@ -10,12 +10,13 @@ import { dictionaries, SettingsPage, type BetterGuiConfig, type Translate } from
 import { mountWorkspace, type WorkspaceClientContext } from './modules/workspace-open-dir';
 import { mountNekoHero } from './modules/neko-hero';
 import { dictionaries as autoDictionaries } from './modules/auto-default';
+import { mountModeSwitch } from './modules/mode-switch';
 
 export { registerSidebarRule } from './modules/sidebar-row-hider';
 export type { ExternalSidebarRule } from './modules/sidebar-row-hider';
 export type { BetterGuiConfig } from './settings';
 
-export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session'];
+export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session', 'sessions', 'remote.agentPresets'];
 
 function sidebarVisibility(config: BetterGuiConfig | undefined): SidebarVisibility {
   return {
@@ -57,6 +58,13 @@ export function apply(ctx: ClientContext): void {
     value => value?.modules.nekoHero?.enabled === true ? {} : null,
     () => mountNekoHero(),
     'dsh-better-gui: neko hero lifecycle',
+  );
+  watchModule(
+    ctx,
+    form,
+    value => value?.modules.modeSwitch?.enabled === true ? {} : null,
+    () => mountModeSwitch(ctx),
+    'dsh-better-gui: mode switch lifecycle',
   );
   ctx.effect(() => slots.inject('settings.section', () => slots.register({
     name: 'settings.section',
