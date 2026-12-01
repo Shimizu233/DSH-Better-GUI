@@ -29,7 +29,8 @@
     "build": "npm run typecheck && tsc -p tsconfig.host.json && node tools/build-client.mjs && node tools/check-dist.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "doctor": "dsh-plugin doctor .",
-    "verify": "dsh-plugin verify . --no-mount"
+    "verify": "dsh-plugin verify . --no-mount",
+    "package:release": "npm run build && node tools/package-release.mjs"
   },
   "engines": {
     "node": ">=22.5",

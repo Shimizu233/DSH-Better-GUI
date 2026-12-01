@@ -2,7 +2,7 @@
 
 一个面向 DeepSeek Harness 的本地增强插件：把多个独立小插件收进同一个包，并在同一个设置页面里分别控制各模块。
 
-> 当前处于开发阶段，尚未发布首个 Release。仓库在公开发布前会完成配置、源码、测试样本和构建产物的隐私检查。
+> 首个预构建版本为 [`v0.1.0`](https://github.com/Shimizu233/DSH-Better-GUI/releases/tag/v0.1.0)，提供 Windows x64 ZIP、SHA256 校验文件与 JSON 元数据。
 
 ## Requirements
 
@@ -50,7 +50,7 @@ unregister()
 
 ### Windows x64
 
-首个正式发布后，将提供包含构建产物和生产依赖的预构建 ZIP，以及同名 SHA256 校验文件和 JSON 元数据。安装预构建包不需要执行 npm 或构建命令。
+从 [Releases](https://github.com/Shimizu233/DSH-Better-GUI/releases) 下载 `dsh-better-gui-0.1.0-win32-x64.zip` 及同名 `.zip.sha256` 校验文件。ZIP 包含构建产物与生产依赖（当前版本无额外运行时依赖），解压后通过 DSH 的插件管理器添加该目录即可，不需要执行 npm 或构建命令。
 
 ### 其他系统
 
@@ -69,7 +69,7 @@ npm run build
 - 迁移顺序为：原样导入 JavaScript → JSDoc / `checkJs` 全绿 → 纯改名 → TypeScript 收紧 → 行为验收。
 - Client 构建必须保留 DSH ModuleLoader 契约，不能直接以普通 ESM 代替。
 - 用户配置、私人 Prompt、日志、绝对路径和运行时数据不进入发布包。
-- 每个可验证的小步骤独立提交并同步远端；首个 Release 需另行明确触发。
+- 每个可验证的小步骤独立提交并同步远端；Release 由维护者明确触发，发布前运行完整测试与预构建包解压验证。
 
 ## License
 
