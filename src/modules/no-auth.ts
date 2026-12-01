@@ -259,7 +259,13 @@ export function apply(ctx: any, config: any, isEnabled: () => boolean = () => tr
 
   // ---- 第一部分：令牌闸门 ------------------------------------------------
 
-  const authentication = connection.authentication
+  // The unified dbg entry calls this module directly, so the module's own
+  // standalone `inject` metadata is not merged into the parent row. Resolve
+  // the sub-service through Cordis' documented optional getter instead of
+  // dereferencing a service property that requires a parent inject entry.
+  const authentication = typeof ctx.get === 'function'
+    ? ctx.get('connection.authentication')
+    : connection.authentication
   if (authentication === null || typeof authentication !== 'object'
     || typeof authentication.register !== 'function') {
     logger?.warn?.(

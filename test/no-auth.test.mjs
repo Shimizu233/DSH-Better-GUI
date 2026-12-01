@@ -126,6 +126,23 @@ const HOST = '127.0.0.1:3080'
   assert.equal(headers.get('host'), HOST)
 }
 
+// 8b. 统一入口没有继承单包 inject 时，也要通过可选 get 获取子服务
+{
+  const { ctx, registered } = makeCtx()
+  const connection = ctx.connection
+  const authentication = connection.authentication
+  Object.defineProperty(connection, 'authentication', {
+    get() { throw new Error('cannot get property "connection.authentication" without inject') },
+  })
+  ctx.get = (key) => {
+    if (key === 'connection') return connection
+    if (key === 'connection.authentication') return authentication
+    return undefined
+  }
+  apply(ctx, {})
+  assert.equal(registered.length, 1)
+}
+
 // 9. 令牌部分：fallback provider 仍注册且返回 browserPeer
 {
   const { ctx, registered } = makeCtx()
