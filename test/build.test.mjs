@@ -9,6 +9,7 @@ test('host exports a loadable plugin', async () => {
   const host = await import(pathToFileURL(`${process.cwd()}/dist/index.js`).href);
   assert.equal(host.name, 'dsh-better-gui');
   assert.equal(typeof host.apply, 'function');
+  assert.deepEqual(host.inject, ['connection', 'connection.authentication', 'webServer', 'tools']);
 });
 
 test('client preserves the loader id and factory wrapper', async () => {

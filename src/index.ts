@@ -11,7 +11,10 @@ import { readNoAuthConfig } from './config.js';
 export { Config } from './config.js';
 
 export const name = 'dsh-better-gui';
-export const inject: string[] = [];
+// Unified module calls do not inherit each migrated module's own inject metadata.
+// These services are read synchronously by no-auth / mode-switch / workspace routes,
+// so the parent fiber must wait for them instead of racing their publication.
+export const inject: string[] = ['connection', 'connection.authentication', 'webServer', 'tools'];
 
 export function apply(ctx: Context, config: ModuleContainer): void {
   workspaceOpenDir.apply(ctx, () => readModuleEnabled(config, 'workspaceOpenDir'));

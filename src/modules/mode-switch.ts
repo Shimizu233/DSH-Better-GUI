@@ -22,11 +22,8 @@
 
 export const name = 'dsh-mode-switch'
 
-// Inject ONLY the tool registry at apply time. `agentPresets` is a host-plane
-// service that may publish later; it is resolved through ctx.inject below and
-// never in this top-level list (an unresolved top-level inject stalls the whole
-// row, and its tools then never appear).
-export const inject = ['tools']
+// The unified parent declares the synchronous tools dependency. `agentPresets`
+// remains a delayed module-local injection below.
 
 /** Preset ids that must not appear in the browser roster. Edit + restart. */
 const HIDDEN_PRESETS = new Set(['minimal', 'ptc'])
@@ -305,7 +302,7 @@ export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
       if (agentPresets === void 0) return { ok: false, message: 'mode_switch: agentPresets service unavailable' }
       // Guarantee the mid-session wrapper is installed before we use the service
       // (covers a boot where the inject callback did not run).
-      patchAgentPresets(agentPresets, ctx.logger)
+      patchAgentPresets(agentPresets, ctx.logger, isEnabled)
       const agent = exec?.agent
       if (agent === void 0) return { ok: false, message: 'mode_switch: no agent on this execution context' }
 

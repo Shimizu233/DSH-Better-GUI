@@ -43,11 +43,12 @@ function createHarness(autoPresent) {
   return {ctx, pp, settings, llm, calls, disposers};
 }
 
-test('auto-default does not install anything when the official prerequisite is absent', () => {
+test('auto-default passes through while the official prerequisite is absent', () => {
   const {ctx, pp, calls} = createHarness(false);
   autoDefault.apply(ctx, {});
-  assert.deepEqual(calls, ['permissionPresets']);
+  assert.deepEqual(calls, ['permissionPresets', 'settings', 'llm']);
   assert.equal(pp.defaultSettings().defaultPreset, 'workspace-write');
+  assert.equal(pp.catalog().defaultPreset, 'workspace-write');
 });
 
 test('auto-default stays inert while its module switch is disabled', () => {
@@ -73,4 +74,16 @@ test('auto-default wraps only with the prerequisite and immediately honors disab
 
   for (const dispose of disposers.reverse()) dispose();
   assert.equal(pp.defaultSettings().defaultPreset, 'workspace-write');
+});
+
+test('auto-default honors an Auto integration that registers after permissionPresets', () => {
+  const {ctx, pp} = createHarness(false);
+  autoDefault.apply(ctx, {});
+  assert.equal(pp.defaultSettings().defaultPreset, 'workspace-write');
+  assert.equal(pp.catalog().defaultOptions.some(option => option.value === 'auto'), false);
+
+  pp.autoAdmit = () => {};
+  assert.equal(pp.defaultSettings().defaultPreset, 'auto');
+  assert.equal(pp.catalog().defaultPreset, 'auto');
+  assert.equal(pp.catalog().defaultOptions.some(option => option.value === 'auto'), true);
 });

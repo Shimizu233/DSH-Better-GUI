@@ -321,9 +321,11 @@ export function apply(ctx: any, config: any, isEnabled: () => boolean = () => tr
       permissionCtx.logger?.warn?.('auto-default: 拿不到 permissionPresets 服务，未安装')
       return
     }
+    // Auto is contributed by an independently loaded official bundle. Install
+    // dynamic wrappers even when it has not registered yet; autoLive() is
+    // evaluated at call time, so a late registerAuto() must not be missed.
     if (!autoLive(pp)) {
-      permissionCtx.logger?.info?.('auto-default: 官方自动审查前置不存在，本模块保持不生效')
-      return
+      permissionCtx.logger?.info?.('auto-default: 官方自动审查尚未注册，等待其动态接入')
     }
     installPermissionWraps(permissionCtx, pp, cfg, isEnabled)
     permissionCtx.inject(['settings'], (settingsCtx: any) => {
