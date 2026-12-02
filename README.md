@@ -2,7 +2,7 @@
 
 一个面向 DeepSeek Harness 的本地增强插件：把多个独立小插件收进同一个包，并在同一个设置页面里分别控制各模块。
 
-> 首个预构建版本为 [`v0.1.1`](https://github.com/Shimizu233/DSH-Better-GUI/releases/tag/v0.1.1)，提供 Windows x64 ZIP、SHA256 校验文件与 JSON 元数据。
+> 最新预构建版本为 [`v0.1.1`](https://github.com/Shimizu233/DSH-Better-GUI/releases/tag/v0.1.1)，提供 Windows x64 ZIP、SHA256 校验文件与 JSON 元数据。
 
 ## Requirements
 
