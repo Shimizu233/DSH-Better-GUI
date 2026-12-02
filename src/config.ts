@@ -52,7 +52,7 @@ const autoDefaultModuleSwitch = z.object({
   enabled: z.boolean().default(false),
   // The user's choice lives in dbg, never in the official permission config,
   // whose schema cannot persist the contributed `auto` preset.
-  defaultPreset: z.string().default('auto').volatile(),
+  defaultPreset: z.string().default('auto'),
 }).default({}).volatile();
 
 /** Loader and the settings form share this schema. Every module starts disabled. */
