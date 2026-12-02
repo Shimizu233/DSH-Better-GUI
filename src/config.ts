@@ -48,11 +48,18 @@ const noAuthModuleSwitch = z.object({
   relaxSourceFenceScope: z.string().default('navigation'),
 }).default({}).volatile();
 
+const autoDefaultModuleSwitch = z.object({
+  enabled: z.boolean().default(false),
+  // The user's choice lives in dbg, never in the official permission config,
+  // whose schema cannot persist the contributed `auto` preset.
+  defaultPreset: z.string().default('auto').volatile(),
+}).default({}).volatile();
+
 /** Loader and the settings form share this schema. Every module starts disabled. */
 export const Config = z.object({
   review: reviewerSchema,
   modules: z.object({
-    autoDefault: moduleSwitch,
+    autoDefault: autoDefaultModuleSwitch,
     nekoHero: moduleSwitch,
     modeSwitch: moduleSwitch,
     noAuth: noAuthModuleSwitch,

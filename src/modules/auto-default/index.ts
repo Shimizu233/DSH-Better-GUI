@@ -9,16 +9,15 @@
  * 本插件不改动 dsh 安装目录里的任何文件（那样每次内核升级都会被覆盖），
  * 而是在运行时包住 permissionPresets 与 settings 服务实例上的四个方法：
  *
- *   1. permissionPresets.defaultSettings()  → 返回 { defaultPreset: 'auto' }
+ *   1. permissionPresets.defaultSettings()  → 返回 dbg 保存的新会话默认选择。
  *      这是 pinInitialPermission() 为全新会话播种权限值时读取的入口。
- *   2. permissionPresets.catalog()          → defaultOptions 追加 Auto review，
- *      defaultPreset 报告 'auto'（通用设置的权限行据此渲染选项与当前值）。
+ *   2. permissionPresets.catalog()          → defaultOptions 追加「自动审查」，
+ *      defaultPreset 报告当前选择（通用设置的权限行据此渲染选项与当前值）。
  *   3. settings.describe()                  → 把 permission 命名空间的
- *      value.defaultPreset 呈现为 'auto'，让设置行显示 Auto review。
- *   4. settings.mutate()                    → 写 defaultPreset 时把 'auto'
- *      落盘改写为一个合法的具名 preset。宿主构造器只认配置里声明的名字，
- *      若 'auto' 真的写进 profile patch，下次启动会在构造器里抛错（Auto 的
- *      集成此时尚未注册）。这个改写是对该崩溃面的兜底。
+ *      value.defaultPreset 呈现为当前选择，让设置行与实际默认值一致。
+ *   4. settings.mutate()                    → 把选择写进 dbg 自己的 volatile
+ *      配置。官方 permission.defaultPreset 仅作模块停用时的安全回退，绝不把
+ *      官方构造器不认识的 'auto' 写进去。
  *
  * 所有包装都在 ctx.effect 内安装并在卸载时还原；任一方法在未来版本里消失
  * 时对应包装自动跳过（不抛错），最坏情况退化为“使用宿主自己的默认值”。
@@ -29,6 +28,7 @@
 
 import { writeFileSync } from 'node:fs'
 import { installReviewerModelOverride } from './review.js'
+import { readAutoDefaultPreset } from './config.js'
 
 export { Config } from './config.js'
 
@@ -52,7 +52,7 @@ const AUTO = 'auto'
 /** 在 defaultOptions 里呈现的 Auto 选项（名称不走 kebab-case，客户端原样显示）。 */
 const AUTO_OPTION = {
   value: AUTO,
-  name: 'Auto review',
+  name: '自动审查',
   description:
     '无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。',
 }
@@ -99,24 +99,16 @@ function autoLive(pp: any): boolean {
   }
 }
 
-/**
- * 挑选可以安全落盘的具名 preset。
- * @param pp permissionPresets 服务实例。
- * @param cfg 插件配置。
- * @returns preset 名；没有任何配置项时返回 undefined。
- */
-function safePresetOf(pp: any, cfg: AutoConfig) {
-  let presets
+/** Read the live user choice without pinning Auto or bypassing validation. */
+function currentDefault(pp: any, rootConfig: any, isEnabled: () => boolean): string | undefined {
+  if (!isEnabled()) return undefined
+  const selected = readAutoDefaultPreset(rootConfig)
+  if (selected === AUTO) return autoLive(pp) ? AUTO : undefined
   try {
-    presets = pp.presets
+    return Array.isArray(pp.names) && pp.names.includes(selected) ? selected : undefined
   } catch {
-    presets = undefined
+    return undefined
   }
-  if (presets === null || typeof presets !== 'object') return undefined
-  if (cfg.safePreset && Object.hasOwn(presets, cfg.safePreset)) return cfg.safePreset
-  if (Object.hasOwn(presets, 'danger-full-access')) return 'danger-full-access'
-  const first = Object.keys(presets)[0]
-  return first
 }
 
 /**
@@ -141,26 +133,27 @@ function wrapMethod(target: any, key: string, factory: (original: any) => any): 
  * @param pp 服务实例。
  * @param cfg 插件配置。
  */
-function installPermissionWraps(context: any, pp: any, cfg: AutoConfig, isEnabled: () => boolean = () => true) {
+function installPermissionWraps(context: any, pp: any, cfg: AutoConfig, rootConfig: any, isEnabled: () => boolean = () => true) {
   context.effect(() => {
     const restores: Array<() => void> = []
 
     // 1. 新会话默认值。
     const restoreDefault = wrapMethod(pp, 'defaultSettings', (orig: any) => function defaultSettings() {
-      if (isEnabled() && autoLive(pp)) return { defaultPreset: AUTO }
-      return orig()
+      const selected = currentDefault(pp, rootConfig, isEnabled)
+      return selected === undefined ? orig() : { defaultPreset: selected }
     })
     if (restoreDefault !== undefined) restores.push(restoreDefault)
 
-    // 2. 目录：让设置行列出并选中 Auto review。
+    // 2. 目录：注册自动审查，同时保留其它默认项与当前选择。
     const restoreCatalog = wrapMethod(pp, 'catalog', (orig: any) => function catalog() {
       const base = orig()
-      if (!isEnabled() || !autoLive(pp)) return base
       const options = Array.isArray(base.defaultOptions) ? base.defaultOptions : []
-      const defaultOptions = options.some((option: any) => option && option.value === AUTO)
-        ? options
-        : [...options, AUTO_OPTION]
-      return { ...base, defaultOptions, defaultPreset: AUTO }
+      const showAuto = isEnabled() && autoLive(pp)
+      const defaultOptions = showAuto && !options.some((option: any) => option && option.value === AUTO)
+        ? [...options, AUTO_OPTION]
+        : options
+      const selected = currentDefault(pp, rootConfig, isEnabled)
+      return { ...base, defaultOptions, defaultPreset: selected ?? base.defaultPreset }
     })
     if (restoreCatalog !== undefined) restores.push(restoreCatalog)
 
@@ -187,7 +180,7 @@ function installPermissionWraps(context: any, pp: any, cfg: AutoConfig, isEnable
       context.logger?.warn?.('auto-default: permissionPresets 的方法形状与预期不符，已跳过包装')
       return undefined
     }
-    context.logger?.info?.('auto-default: 新会话将默认使用 Auto review')
+    context.logger?.info?.('auto-default: 新会话默认权限可在自动审查与具名 preset 间切换')
     return () => {
       for (const restore of restores.reverse()) {
         try {
@@ -207,30 +200,30 @@ function installPermissionWraps(context: any, pp: any, cfg: AutoConfig, isEnable
  * @param pp permissionPresets 服务实例。
  * @param cfg 插件配置。
  */
-function installSettingsWraps(context: any, settings: any, pp: any, cfg: AutoConfig, isEnabled: () => boolean = () => true) {
+function installSettingsWraps(context: any, settings: any, pp: any, rootConfig: any, isEnabled: () => boolean = () => true) {
   context.effect(() => {
     const restores: Array<() => void> = []
 
-    // 3. describe：permission 命名空间的当前默认值呈现为 auto。
+    // 3. describe：permission 命名空间呈现真实当前选择。
     const restoreDescribe = wrapMethod(settings, 'describe', (orig: any) => function describe(options: any) {
       const rows = orig(options)
-      if (!Array.isArray(rows) || !isEnabled() || !autoLive(pp)) return rows
+      const selected = currentDefault(pp, rootConfig, isEnabled)
+      if (!Array.isArray(rows) || selected === undefined) return rows
       let touched = false
       const next = rows.map((row) => {
         if (row === null || typeof row !== 'object' || row.ns !== 'permission') return row
         touched = true
-        return { ...row, value: { ...(row.value ?? {}), defaultPreset: AUTO } }
+        return { ...row, value: { ...(row.value ?? {}), defaultPreset: selected } }
       })
       return touched ? next : rows
     })
     if (restoreDescribe !== undefined) restores.push(restoreDescribe)
 
-    // 4. mutate：绝不把 'auto' 写进配置（宿主构造器只认具名 preset）。
+    // 4. mutate：所有默认选择都存入 dbg，官方配置只保留安全回退。
     const restoreMutate = wrapMethod(settings, 'mutate', (orig: any) => async function mutate(ns: string, ops: any[], expectedRevision: any) {
       if (!isEnabled() || ns !== 'permission' || !Array.isArray(ops)) return orig(ns, ops, expectedRevision)
-      const safe = safePresetOf(pp, cfg)
-      let touched = false
-      const rewritten = []
+      const remaining = []
+      let selected: any
       for (const op of ops) {
         const isDefaultWrite =
           op !== null &&
@@ -240,19 +233,17 @@ function installSettingsWraps(context: any, settings: any, pp: any, cfg: AutoCon
           op.path.length === 1 &&
           op.path[0] === 'defaultPreset'
         if (!isDefaultWrite) {
-          rewritten.push(op)
+          remaining.push(op)
           continue
         }
-        touched = true
-        if (op.value !== AUTO) {
-          rewritten.push(op)
-          continue
-        }
-        if (safe !== undefined) rewritten.push({ ...op, value: safe })
+        selected = op.value
       }
-      if (!touched) return orig(ns, ops, expectedRevision)
-      if (rewritten.length === 0) return orig(ns, ops, expectedRevision)
-      return orig(ns, rewritten, expectedRevision)
+      if (selected === undefined) return orig(ns, ops, expectedRevision)
+      if (typeof selected !== 'string' || !pp.names.includes(selected)) return orig(ns, ops, expectedRevision)
+      if (remaining.length > 0) await orig(ns, remaining, expectedRevision)
+      return orig('better-gui', [{
+        op: 'set', path: ['modules', 'autoDefault', 'defaultPreset'], value: selected,
+      }], undefined)
     })
     if (restoreMutate !== undefined) restores.push(restoreMutate)
 
@@ -327,7 +318,7 @@ export function apply(ctx: any, config: any, isEnabled: () => boolean = () => tr
     if (!autoLive(pp)) {
       permissionCtx.logger?.info?.('auto-default: 官方自动审查尚未注册，等待其动态接入')
     }
-    installPermissionWraps(permissionCtx, pp, cfg, isEnabled)
+    installPermissionWraps(permissionCtx, pp, cfg, config, isEnabled)
     permissionCtx.inject(['settings'], (settingsCtx: any) => {
       const settings = settingsCtx.settings ?? settingsCtx.get?.('settings')
       if (settings === undefined || settings === null) return
@@ -337,7 +328,7 @@ export function apply(ctx: any, config: any, isEnabled: () => boolean = () => tr
           'auto-default: custom settings presentation',
         )
       }
-      installSettingsWraps(settingsCtx, settings, pp, cfg, isEnabled)
+      installSettingsWraps(settingsCtx, settings, pp, config, isEnabled)
     })
     permissionCtx.inject(['llm'], (llmCtx: any) => {
       const llm = llmCtx.llm ?? llmCtx.get?.('llm')

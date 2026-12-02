@@ -2,22 +2,42 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const autoDefault = await import('../dist/modules/auto-default/index.js');
+const {readAutoDefaultPreset} = await import('../dist/modules/auto-default/config.js');
 
-function createHarness(autoPresent) {
+test('auto-default reads a volatile default selection', () => {
+  const config = {modules: {autoDefault: {defaultPreset: {get: () => 'workspace-write'}}}};
+  assert.equal(readAutoDefaultPreset(config), 'workspace-write');
+});
+
+function createHarness(autoPresent, rootConfig = {}) {
   const calls = [];
   const disposers = [];
+  const writes = [];
   const pp = {
     autoAdmit: autoPresent ? () => {} : undefined,
+    get names() { return ['workspace-write', 'danger-full-access', ...(this.autoAdmit ? ['auto'] : [])]; },
     presets: {'danger-full-access': {}},
     defaultSettings: () => ({defaultPreset: 'workspace-write'}),
-    catalog: () => ({defaultOptions: [], defaultPreset: 'workspace-write'}),
+    catalog: () => ({defaultOptions: [{value: 'workspace-write'}, {value: 'danger-full-access'}], defaultPreset: 'workspace-write'}),
     current: () => 'workspace-write',
     set() {},
   };
   const settings = {
     configure: () => () => {},
     describe: () => [{ns: 'permission', value: {defaultPreset: 'workspace-write'}, revision: 1}],
-    mutate: async (ns, ops) => ({ns, ops}),
+    async mutate(ns, ops) {
+      writes.push({ns, ops});
+      if (ns === 'better-gui') {
+        for (const op of ops) {
+          if (op.op === 'set' && op.path.join('.') === 'modules.autoDefault.defaultPreset') {
+            rootConfig.modules ??= {autoDefault: {}};
+            rootConfig.modules.autoDefault ??= {};
+            rootConfig.modules.autoDefault.defaultPreset = op.value;
+          }
+        }
+      }
+      return {ns, ops};
+    },
   };
   const llm = {stream: options => options};
   const services = {permissionPresets: pp, settings, llm};
@@ -40,7 +60,7 @@ function createHarness(autoPresent) {
   }
 
   const ctx = contextFor('root');
-  return {ctx, pp, settings, llm, calls, disposers};
+  return {ctx, pp, settings, llm, calls, disposers, writes, rootConfig};
 }
 
 test('auto-default passes through while the official prerequisite is absent', () => {
@@ -86,4 +106,29 @@ test('auto-default honors an Auto integration that registers after permissionPre
   assert.equal(pp.defaultSettings().defaultPreset, 'auto');
   assert.equal(pp.catalog().defaultPreset, 'auto');
   assert.equal(pp.catalog().defaultOptions.some(option => option.value === 'auto'), true);
+});
+
+test('auto-default registers a Chinese option and allows switching defaults in both directions', async () => {
+  const initial = {modules: {autoDefault: {enabled: true, defaultPreset: 'auto'}}};
+  const {ctx, pp, settings, writes, rootConfig} = createHarness(true, initial);
+  autoDefault.apply(ctx, rootConfig);
+  assert.equal(pp.catalog().defaultOptions.find(option => option.value === 'auto').name, '自动审查');
+  assert.equal(pp.defaultSettings().defaultPreset, 'auto');
+
+  await settings.mutate('permission', [{op: 'set', path: ['defaultPreset'], value: 'danger-full-access'}], 1);
+  assert.equal(rootConfig.modules.autoDefault.defaultPreset, 'danger-full-access');
+  assert.equal(pp.defaultSettings().defaultPreset, 'danger-full-access');
+  assert.equal(pp.catalog().defaultPreset, 'danger-full-access');
+  assert.equal(settings.describe().find(row => row.ns === 'permission').value.defaultPreset, 'danger-full-access');
+  assert.equal(pp.catalog().defaultOptions.some(option => option.value === 'workspace-write'), true);
+
+  await settings.mutate('permission', [{op: 'set', path: ['defaultPreset'], value: 'workspace-write'}], 1);
+  assert.equal(pp.defaultSettings().defaultPreset, 'workspace-write');
+  assert.equal(pp.catalog().defaultPreset, 'workspace-write');
+
+  await settings.mutate('permission', [{op: 'set', path: ['defaultPreset'], value: 'auto'}], 1);
+  assert.equal(pp.defaultSettings().defaultPreset, 'auto');
+  assert.equal(pp.catalog().defaultPreset, 'auto');
+  assert.equal(settings.describe().find(row => row.ns === 'permission').value.defaultPreset, 'auto');
+  assert.equal(writes.every(write => write.ns === 'better-gui'), true);
 });

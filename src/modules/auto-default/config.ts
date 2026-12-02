@@ -17,6 +17,7 @@ export const Config = z.object({
   enabled: z.boolean().default(true),
   safePreset: z.string().default(''),
   forceNewSessions: z.boolean().default(false),
+  defaultPreset: z.string().default('auto').volatile(),
   review: reviewerSchema,
 })
 
@@ -41,4 +42,16 @@ export function readReviewSettings(rootConfig: any) {
     }
   }
   return result
+}
+
+function readVolatile(value: any): any {
+  return typeof value?.get === 'function' ? value.get() : value
+}
+
+/** Current new-session choice; supports both the unified and standalone shapes. */
+export function readAutoDefaultPreset(rootConfig: any): string {
+  const modules = readVolatile(rootConfig?.modules)
+  const module = readVolatile(modules?.autoDefault)
+  const selected = readVolatile(module?.defaultPreset) ?? readVolatile(rootConfig?.defaultPreset)
+  return typeof selected === 'string' && selected.trim() !== '' ? selected.trim() : 'auto'
 }
