@@ -16,7 +16,7 @@ export { registerSidebarRule } from './modules/sidebar-row-hider';
 export type { ExternalSidebarRule } from './modules/sidebar-row-hider';
 export type { BetterGuiConfig } from './settings';
 
-export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session', 'sessions', 'remote.agentPresets'];
+export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session'];
 
 function sidebarVisibility(config: BetterGuiConfig | undefined): SidebarVisibility {
   return {

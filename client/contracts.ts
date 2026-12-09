@@ -9,6 +9,8 @@ export interface SlotOptions {
   name: string;
   id: string;
   order?: number;
+  /** Lowest priority wins when a registration reuses an existing list id. */
+  priority?: number;
   label?: string | (() => string);
 }
 

@@ -18,7 +18,8 @@
 //      unreachable.
 //
 // The dbg migration deliberately excludes self-heal and every install-tree edit.
-// The Client half owns its header UI without modifying official artifacts.
+// The Client half shadows the official header label through its public slot
+// cell and priority contract, without modifying official artifacts or the DOM.
 
 export const name = 'dsh-mode-switch'
 
