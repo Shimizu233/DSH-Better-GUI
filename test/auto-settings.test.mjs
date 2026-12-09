@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHost, mountClient } from 'dsh-plugin-toolkit/testkit'
+import { Context } from '@deepseek-ai/cordis'
 import { OFFICIAL_REVIEW_POLICY } from '../dist/modules/auto-default/review-policy.js'
 import { readReviewSettings } from '../dist/modules/auto-default/config.js'
+import { createModelCatalogLoader } from '../client/modules/auto-default.ts'
 
 function createForm(initial = {}) {
   let snapshot = {
@@ -221,5 +223,39 @@ test('Auto review settings keep the unified page visible when no catalog API exi
     assert.equal(panel.queryAll('[data-adr-input="prompt"]').length, 1)
   } finally {
     await panel.unmount()
+  }
+})
+
+test('catalog loader respects real Cordis optional injection and late publication', async () => {
+  const ctx = new Context()
+  let legacyCalls = 0
+  let modernCalls = 0
+  ctx.provide('remote', {
+    session: {
+      async modelCatalog() {
+        legacyCalls += 1
+        return {ok: true, value: catalog}
+      },
+    },
+  })
+  try {
+    const loadCatalog = createModelCatalogLoader(ctx)
+    const legacy = await loadCatalog()
+    assert.equal(legacy.ok, true)
+    assert.equal(legacyCalls, 1)
+
+    ctx.provide('remote.models', {
+      async catalog() {
+        modernCalls += 1
+        return {ok: true, value: catalog}
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const modern = await loadCatalog()
+    assert.equal(modern.ok, true)
+    assert.equal(modernCalls, 1)
+    assert.equal(legacyCalls, 1)
+  } finally {
+    await ctx.fiber.dispose()
   }
 })
