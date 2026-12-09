@@ -47,7 +47,7 @@
      */
     const PRESET_KEY = 'neko-hero:headline-presets'
     /** 预设条数上限。 */
-    const MAX_PRESETS = 20
+    const MAX_PRESETS = 300
     /** 「轮播全部预设」开关的存储键。 */
     const ROTATE_KEY = 'neko-hero:rotate-presets'
     /** 「每句停留时长」的存储键。 */
@@ -330,16 +330,21 @@
     }
 
     /**
-     * 把标题文案拆成轮播句组；`|` 分隔，最多 8 句。
+     * 把标题文案拆成轮播句组；`|` 分隔。总长度已由输入字段限制，不再另设句数上限。
+     * 同一条内的重复句在这里去掉，避免随机下标变了、屏幕文字却没变。
      * @param value 原始输入。
      * @returns 非空句子数组（空输入得到空数组）。
      */
     function splitHeadline(value: unknown): string[] {
+      const seen = new Set<string>()
       return String(value)
         .split('|')
         .map((part) => part.trim())
-        .filter((part) => part !== '')
-        .slice(0, 8)
+        .filter((part) => {
+          if (part === '' || seen.has(part)) return false
+          seen.add(part)
+          return true
+        })
     }
 
     /**
@@ -406,10 +411,13 @@
     function headlinePhrases(s: HeroAppearance = state): string[] {
       if (rotatePresets && presets.length > 0) {
         const out: string[] = []
+        const seen = new Set<string>()
         for (const preset of presets) {
           for (const phrase of splitHeadline(preset)) {
+            // 不同预设也可能拆出同一句；池按文本去重才真正保证不连播同句。
+            if (seen.has(phrase)) continue
+            seen.add(phrase)
             out.push(phrase)
-            if (out.length >= 24) return out
           }
         }
         return out
@@ -504,6 +512,20 @@
     }
 
     /**
+     * O(1) 随机选取下一句；已知当前下标时从其余项中等概率选择，避免同项连播。
+     * 不洗牌、不复制数组，预设从几条增长到几百条都不会增加单次切换开销。
+     */
+    function randomPhraseIndex(length: number, previous = -1, random: () => number = Math.random): number {
+      if (length <= 1) return 0
+      const unit = Math.min(1 - Number.EPSILON, Math.max(0, random()))
+      if (!Number.isInteger(previous) || previous < 0 || previous >= length) {
+        return Math.floor(unit * length)
+      }
+      const offset = Math.floor(unit * (length - 1))
+      return offset >= previous ? offset + 1 : offset
+    }
+
+    /**
      * 按字符簇切分，避免把 emoji / 组合字拆成半个。
      * @param value 原文。
      * @returns 字符簇数组。
@@ -517,7 +539,7 @@
     }
 
     /**
-     * 打字机主循环：敲出来 → 停一会儿 → 逐字删掉 → 下一句。
+     * 打字机主循环：敲出来 → 停一会儿 → 逐字删掉 → 随机下一句。
      * 打字节奏与皮肤一致；「停一会儿」的时长由每句停留滑杆决定。
      * 减少动态效果时直接静态显示，不跑动画。
      * @param phrases 词组。
@@ -527,7 +549,9 @@
       clearTypewriter()
       const token = twGeneration
       twPhrases = phrases
-      twIndex = (options.startIndex ?? 0) % phrases.length
+      twIndex = options.startIndex !== undefined
+        ? options.startIndex % phrases.length
+        : randomPhraseIndex(phrases.length)
 
       const reducedMotion =
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -573,7 +597,7 @@
       }
 
       function next() {
-        twIndex = (twIndex + 1) % phrases.length
+        twIndex = randomPhraseIndex(phrases.length, twIndex)
         twPhase = 'gap'
         scheduleType(() => typePhrase(phrases[twIndex]), OPEN_DELAY_MS, token)
       }
@@ -833,7 +857,7 @@
 
         row(
           '首页标题文案',
-          '选「不修改」保留皮肤自带的轮播；输入框里写你自己的文案后可存成预设，与「不修改」平级排在下面。用 | 分隔多句可轮播。',
+          '选「不修改」保留皮肤自带的轮播；输入框里写你自己的文案后可存成预设，最多 300 条。用 | 分隔多句可轮播。',
           h(
             'div',
             { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
@@ -855,10 +879,12 @@
                 {
                   type: 'button',
                   className: 'nk-btn',
-                  disabled: snap.headlineText.trim() === '' || presets.includes(snap.headlineText.trim()),
+                  disabled: snap.headlineText.trim() === '' || presets.includes(snap.headlineText.trim()) || presets.length >= MAX_PRESETS,
                   onClick: () => savePreset(snap.headlineText),
                 },
-                presets.includes(snap.headlineText.trim()) ? '已保存' : '保存为预设',
+                presets.includes(snap.headlineText.trim())
+                  ? '已保存'
+                  : presets.length >= MAX_PRESETS ? `已达 ${MAX_PRESETS} 条上限` : '保存为预设',
               ),
             ),
             h(
@@ -917,7 +943,7 @@
               ),
             ),
             rotating
-              ? h('div', { className: 'nk-desc' }, '轮播中：标题按下面这些预设依次登场，输入框内容暂不生效。')
+              ? h('div', { className: 'nk-desc' }, '轮播中：从预设拆出的句子池里随机抽取，同一句不会连续出现；输入框内容暂不生效。')
               : null,
           ),
         ),
@@ -1046,6 +1072,7 @@
       setHoldSeconds,
       getHoldSeconds: () => holdSeconds,
       headlinePhrases,
+      randomPhraseIndex,
       splitGraphemes,
       clearTypewriter,
       adoptServerExtras,

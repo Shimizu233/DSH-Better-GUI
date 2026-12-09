@@ -60,8 +60,8 @@ const RANGE = Object.freeze({
 /** 文本字段上限：角标要短，标题允许写几轮播句。 */
 const MAX_BADGE_TEXT = 24
 const MAX_HEADLINE_TEXT = 160
-/** 预设条数上限。 */
-const MAX_PRESETS = 20
+/** 预设条数上限：300 条足以覆盖大型文案库，同时让设置页与保存载荷保持有界。 */
+const MAX_PRESETS = 300
 
 /**
  * 把一个数值夹进闭区间并取整。
@@ -300,10 +300,13 @@ function isLoopbackRequest(req: IncomingMessage): boolean {
   return LOOPBACK_HOSTS.has(hostnameOf(raw))
 }
 
+/** 300 条、每条最多 160 个 UTF-16 单元的文案即使全部 JSON 转义也小于此值。 */
+const MAX_BODY_BYTES = 512 * 1024
+
 /**
  * 读完整个请求体。
  * @param req 请求对象。
- * @returns UTF-8 文本；超过 64KB 时拒绝。
+ * @returns UTF-8 文本；超过 MAX_BODY_BYTES 时拒绝。
  */
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -311,7 +314,7 @@ function readBody(req: IncomingMessage): Promise<string> {
     let size = 0
     req.on('data', (chunk: Buffer) => {
       size += chunk.length
-      if (size > 65536) {
+      if (size > MAX_BODY_BYTES) {
         reject(new Error('body too large'))
         req.destroy()
         return
