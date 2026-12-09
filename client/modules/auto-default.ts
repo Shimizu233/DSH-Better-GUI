@@ -147,6 +147,15 @@
 
     const settingPath = (field: string) => ['review', field]
 
+    function requestModelCatalog(remote: any): Promise<any> {
+      // DSH 0.2.3-alpha.3 moved this call to the models Remote namespace.
+      // Read the namespace through the shared remote object without parking the
+      // whole plugin on it; older hosts keep using the legacy Session method.
+      if (typeof remote?.models?.catalog === 'function') return remote.models.catalog()
+      if (typeof remote?.session?.modelCatalog === 'function') return remote.session.modelCatalog()
+      return Promise.reject(new Error('The current Host exposes no model catalog API'))
+    }
+
     export function AutoReviewSettings({ form, remote, t }: {form: any; remote: any; t: Translate}) {
       const [snapshot, setSnapshot] = React.useState(() => form.getSnapshot())
       const [catalog, setCatalog] = React.useState<CatalogState>({ groups: [], loading: true, error: null })
@@ -160,7 +169,9 @@
       React.useEffect(() => {
         let active = true
         setCatalog((current) => ({ ...current, loading: true, error: null }))
-        Promise.resolve(remote.session.modelCatalog()).then((response) => {
+        // Start through a resolved promise so a missing/throwing API becomes
+        // local catalog error state instead of crashing the unified settings page.
+        Promise.resolve().then(() => requestModelCatalog(remote)).then((response) => {
           if (!active) return
           if (!response?.ok) {
             const failure = response?.error

@@ -157,3 +157,67 @@ test('Auto review settings operate all three independent controls', async () => 
     await panel.unmount()
   }
 })
+
+test('Auto review settings mount through the upgraded models Remote namespace', async () => {
+  const form = createForm()
+  const host = createHost()
+  host.configForms = {
+    get(namespace) {
+      assert.equal(namespace, 'better-gui')
+      return form
+    },
+  }
+  let catalogCalls = 0
+  host.remote = {
+    models: {
+      async catalog() {
+        catalogCalls += 1
+        return { ok: true, value: catalog }
+      },
+    },
+  }
+
+  const panel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    resolveFrom: process.cwd(),
+    slot: 'settings.section',
+  })
+  try {
+    assert.equal(catalogCalls, 1)
+    assert.equal(panel.must('[data-adr-input="model"]').tagName, 'SELECT')
+    assert.match(panel.text(), /DeepSeek Reasoner/)
+  } finally {
+    await panel.unmount()
+  }
+})
+
+test('Auto review settings keep the unified page visible when no catalog API exists', async () => {
+  const form = createForm()
+  const host = createHost()
+  host.configForms = {
+    get(namespace) {
+      assert.equal(namespace, 'better-gui')
+      return form
+    },
+  }
+  host.remote = {}
+
+  const panel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    resolveFrom: process.cwd(),
+    slot: 'settings.section',
+  })
+  try {
+    await panel.react.act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    assert.match(panel.text(), /Could not load the model catalog/)
+    assert.match(panel.text(), /The current Host exposes no model catalog API/)
+    assert.equal(panel.queryAll('[data-dbg-module]').length, 7)
+    assert.equal(panel.queryAll('[data-adr-input="prompt"]').length, 1)
+  } finally {
+    await panel.unmount()
+  }
+})
