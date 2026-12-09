@@ -213,11 +213,11 @@ function Switch(props: {
   ><span className="dbg-switch__thumb" aria-hidden="true" /></button>;
 }
 
-export function SettingsPage({form, t, autoT, remote}: {
+export function SettingsPage({form, t, autoT, loadCatalog}: {
   form: ConfigForm<BetterGuiConfig>;
   t: Translate;
   autoT: Translate;
-  remote: any;
+  loadCatalog: () => Promise<any>;
 }) {
   const [snapshot, setSnapshot] = React.useState(() => form.getSnapshot());
   const [pending, setPending] = React.useState(0);
@@ -285,7 +285,7 @@ export function SettingsPage({form, t, autoT, remote}: {
           {enabled ? <SidebarShortcuts visibility={visibility} /> : null}
         </div> : null}
         {module.id === 'nekoHero' && enabled ? <NekoHeroSection /> : null}
-        {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} remote={remote} t={autoT} /> : null}
+        {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} loadCatalog={loadCatalog} t={autoT} /> : null}
         {module.id === 'derivedPresets' && enabled ? <DerivedPresetsSettings t={t} /> : null}
         {module.id === 'noAuth' ? <div className="dbg-fields">
           <p className="dbg-note">{t('noAuth.warning')}</p>

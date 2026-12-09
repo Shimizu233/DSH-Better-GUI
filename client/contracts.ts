@@ -51,4 +51,5 @@ export interface ClientContext extends EffectContext {
   locale?: LocaleService;
   configForms?: ConfigForms;
   get<T = unknown>(key: string): T | undefined;
+  inject(names: string[], callback: (context: any) => void): unknown;
 }

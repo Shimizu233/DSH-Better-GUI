@@ -9,7 +9,7 @@ import {
 import { dictionaries, SettingsPage, type BetterGuiConfig, type Translate } from './settings';
 import { mountWorkspace, type WorkspaceClientContext } from './modules/workspace-open-dir';
 import { mountNekoHero } from './modules/neko-hero';
-import { dictionaries as autoDictionaries } from './modules/auto-default';
+import { createModelCatalogLoader, dictionaries as autoDictionaries } from './modules/auto-default';
 import { mountModeSwitch } from './modules/mode-switch';
 
 export { registerSidebarRule } from './modules/sidebar-row-hider';
@@ -36,7 +36,7 @@ export function apply(ctx: ClientContext): void {
   const t: Translate = locale.bind('better-gui');
   const autoT: Translate = locale.bind('auto-default');
   const form = configForms.get<BetterGuiConfig>('better-gui');
-  const remote = ctx.remote ?? ctx.get?.('remote');
+  const loadCatalog = createModelCatalogLoader(ctx);
 
   watchModule(
     ctx,
@@ -71,5 +71,5 @@ export function apply(ctx: ClientContext): void {
     id: 'better-gui',
     order: 19,
     label: () => t('nav'),
-  }, () => createElement(SettingsPage, {form, t, autoT, remote}))), 'dsh-better-gui: unified settings');
+  }, () => createElement(SettingsPage, {form, t, autoT, loadCatalog}))), 'dsh-better-gui: unified settings');
 }

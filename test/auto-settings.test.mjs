@@ -176,6 +176,8 @@ test('Auto review settings mount through the upgraded models Remote namespace', 
       },
     },
   }
+  // Testkit exposes lazily injected names through their exact service keys.
+  host['remote.models'] = host.remote.models
 
   const panel = await mountClient({
     file: 'dist/client.js',

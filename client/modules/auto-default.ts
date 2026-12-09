@@ -147,16 +147,34 @@
 
     const settingPath = (field: string) => ['review', field]
 
-    function requestModelCatalog(remote: any): Promise<any> {
-      // DSH 0.2.3-alpha.3 moved this call to the models Remote namespace.
-      // Read the namespace through the shared remote object without parking the
-      // whole plugin on it; older hosts keep using the legacy Session method.
-      if (typeof remote?.models?.catalog === 'function') return remote.models.catalog()
-      if (typeof remote?.session?.modelCatalog === 'function') return remote.session.modelCatalog()
-      return Promise.reject(new Error('The current Host exposes no model catalog API'))
+    /** Install the modern catalog only inside its optional injected scope. */
+    export function createModelCatalogLoader(ctx: any): () => Promise<any> {
+      let modern: (() => Promise<any>) | null = null
+      ctx.inject(['remote.models'], (scope: any) => {
+        const models = scope.remote?.models ?? scope['remote.models']
+        const catalog = models?.catalog
+        if (!models || typeof catalog !== 'function') return
+        scope.effect(() => {
+          const loader = () => catalog.call(models)
+          modern = loader
+          return () => { if (modern === loader) modern = null }
+        }, 'auto-default: modern model catalog')
+      })
+      return () => {
+        if (modern) return modern()
+        // remote.session is a declared parent dependency, so legacy access is safe.
+        const session = ctx.remote?.session
+        const legacy = session?.modelCatalog
+        if (typeof legacy === 'function') return legacy.call(session)
+        return Promise.reject(new Error('The current Host exposes no model catalog API'))
+      }
     }
 
-    export function AutoReviewSettings({ form, remote, t }: {form: any; remote: any; t: Translate}) {
+    export function AutoReviewSettings({ form, loadCatalog, t }: {
+      form: any
+      loadCatalog: () => Promise<any>
+      t: Translate
+    }) {
       const [snapshot, setSnapshot] = React.useState(() => form.getSnapshot())
       const [catalog, setCatalog] = React.useState<CatalogState>({ groups: [], loading: true, error: null })
       const [catalogAttempt, setCatalogAttempt] = React.useState(0)
@@ -171,7 +189,7 @@
         setCatalog((current) => ({ ...current, loading: true, error: null }))
         // Start through a resolved promise so a missing/throwing API becomes
         // local catalog error state instead of crashing the unified settings page.
-        Promise.resolve().then(() => requestModelCatalog(remote)).then((response) => {
+        Promise.resolve().then(() => loadCatalog()).then((response) => {
           if (!active) return
           if (!response?.ok) {
             const failure = response?.error
@@ -182,7 +200,7 @@
           if (active) setCatalog({ groups: [], loading: false, error: failure instanceof Error ? failure.message : String(failure) })
         })
         return () => { active = false }
-      }, [remote, catalogAttempt])
+      }, [loadCatalog, catalogAttempt])
 
       const review = snapshot.value?.review ?? {}
       const modelEnabled = review.modelEnabled === true
@@ -366,6 +384,7 @@
       const configForms = ctx.configForms ?? ctx.get?.('configForms')
       const remote = ctx.remote ?? ctx.get?.('remote')
       if (!slots || !locale || !configForms || !remote?.session) return
+      const loadCatalog = createModelCatalogLoader(ctx)
       ctx.effect(() => locale.register(NS, dictionaries), 'auto-default: settings dictionaries')
       const t = locale.bind(NS)
       const form = configForms.get('auto-review-controls')
@@ -374,5 +393,5 @@
         id: 'auto-review',
         order: 18,
         label: () => t('nav'),
-      }, () => h(AutoReviewSettings, { form, remote, t }))), 'auto-default: Auto review settings')
+      }, () => h(AutoReviewSettings, { form, loadCatalog, t }))), 'auto-default: Auto review settings')
     }
