@@ -2,18 +2,18 @@
 
 一个面向 DeepSeek Harness 的本地增强插件：把多个独立小插件收进同一个包，并在同一个设置页面里分别控制各模块。
 
-> 最新预构建版本为 [`v0.1.2`](https://github.com/Shimizu233/DSH-Better-GUI/releases/tag/v0.1.2)，提供 Windows x64 ZIP、SHA256 校验文件与 JSON 元数据。
+> 最新预构建版本为 [`v0.1.3`](https://github.com/Shimizu233/DSH-Better-GUI/releases/tag/v0.1.3)，提供 Windows x64 ZIP、SHA256 校验文件与 JSON 元数据。
 
 ## Requirements
 
-- DeepSeek Harness `>=0.2.3-0 <0.3.0-0`（当前开发宿主为 `0.2.3-alpha.3`）
+- DeepSeek Harness `>=0.2.3-0 <0.3.0-0`（当前开发宿主为 `0.2.3-alpha.4`）
 - 源码构建需要 Node.js `>=22.5` 与 npm；Windows 预构建包安装后不需要这些工具
 
 ## 目标模块
 
 - 自动审查默认值与评审覆盖（官方自动审查插件不存在时自动停用本模块）
-- 首页标题、角标与轮播文案
-- 模式切换工具与会话顶部模式菜单
+- 首页标题、角标与最多 300 条预设的随机轮播文案
+- 模式切换工具与官方会话顶部模式标签的会话内热切换
 - 本机 Web 认证与来源围栏控制
 - 从上游标准模式派生的自定义 Prompt 预设
 - 可配置、可扩展的侧栏条目隐藏
@@ -50,7 +50,7 @@ unregister()
 
 ### Windows x64
 
-从 [Releases](https://github.com/Shimizu233/DSH-Better-GUI/releases) 下载 `dsh-better-gui-0.1.2-win32-x64.zip` 及同名 `.zip.sha256` 校验文件。ZIP 包含构建产物与生产依赖（当前版本无额外运行时依赖），解压后通过 DSH 的插件管理器添加该目录即可，不需要执行 npm 或构建命令。
+从 [Releases](https://github.com/Shimizu233/DSH-Better-GUI/releases) 下载 `dsh-better-gui-0.1.3-win32-x64.zip` 及同名 `.zip.sha256` 校验文件。ZIP 包含构建产物与生产依赖（当前版本无额外运行时依赖），解压后通过 DSH 的插件管理器添加该目录即可，不需要执行 npm 或构建命令。
 
 ### 其他系统
 
