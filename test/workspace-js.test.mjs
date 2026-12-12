@@ -113,6 +113,23 @@ test('workspace Host returns 404 while the module is disabled', async () => {
   for (const dispose of effects) dispose();
 });
 
+test('workspace Host prefers the current desktopFiles service', async () => {
+  const {ctx, routes, effects} = createHostContext();
+  const get = ctx.get;
+  const calls = [];
+  ctx.get = key => key === 'desktopFiles'
+    ? {open: async input => {
+      calls.push(input);
+      throw new Error('stop before launching the raise helper');
+    }}
+    : get(key);
+  host.apply(ctx);
+  const body = JSON.stringify({dir: 'C:\\Users\\alice\\project'});
+  assert.equal((await invoke(routes[0].handler, {body})).status, 500);
+  assert.deepEqual(calls, [{path: 'C:\\Users\\alice\\project'}]);
+  for (const dispose of effects) dispose();
+});
+
 test('workspace Client opens a valid card and stops after disposal', async () => {
   const dom = installDom();
   const requests = [];
@@ -122,7 +139,7 @@ test('workspace Client opens a valid card and stops after disposal', async () =>
     return {ok: true, status: 200};
   };
   const ctx = {
-    remote: {session: {openWorkspacePath: input => { remoteCalls.push(input); return Promise.resolve({ok: true}); }}},
+    remote: {desktopFiles: {open: input => { remoteCalls.push(input); return Promise.resolve({ok: true}); }}},
     effect() {},
   };
   const dispose = client.mountWorkspace(ctx);
@@ -142,13 +159,38 @@ test('workspace Client opens a valid card and stops after disposal', async () =>
   removeDom(dom);
 });
 
-test('workspace Client falls back to the official RPC when the route is unreachable', async () => {
+test('workspace Client falls back to desktopFiles/open when the route is unreachable', async () => {
   const dom = installDom();
   const remoteCalls = [];
   globalThis.fetch = async () => { throw new Error('offline'); };
   const ctx = {
-    remote: {session: {openWorkspacePath: input => { remoteCalls.push(input); return Promise.resolve({ok: true}); }}},
+    remote: {desktopFiles: {open: input => { remoteCalls.push(input); return Promise.resolve({ok: true}); }}},
     effect() {},
+  };
+  const dispose = client.mountWorkspace(ctx);
+  document.body.innerHTML = '<div role="button" aria-label="Copy: /home/alice/project"></div>';
+  document.querySelector('[role="button"]').dispatchEvent(new MouseEvent('click', {button: 0, bubbles: true}));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(remoteCalls, [{path: '/home/alice/project'}]);
+  dispose();
+  delete globalThis.fetch;
+  removeDom(dom);
+});
+
+test('workspace Client resolves desktopFiles through its optional injected scope', async () => {
+  const dom = installDom();
+  const remoteCalls = [];
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  const ctx = {
+    remote: {},
+    effect() {},
+    inject(names, callback) {
+      assert.deepEqual(names, ['remote.desktopFiles']);
+      callback({
+        remote: {desktopFiles: {open: input => { remoteCalls.push(input); return Promise.resolve({ok: true}); }}},
+        effect(callback) { callback(); },
+      });
+    },
   };
   const dispose = client.mountWorkspace(ctx);
   document.body.innerHTML = '<div role="button" aria-label="Copy: /home/alice/project"></div>';

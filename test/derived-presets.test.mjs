@@ -136,6 +136,7 @@ test('registry retries the same document after a duplicate owner is removed', as
 
 test('validation rejects collisions, malformed ids, and empty prompts', () => {
   assert.throws(() => normalizeCustomPresets([{...one, id: 'standard'}]), PresetValidationError);
+  assert.throws(() => normalizeCustomPresets([{...one, id: 'chat'}]), /reserved: chat/);
   assert.throws(() => normalizeCustomPresets([one, one]), /duplicate preset id/);
   assert.throws(() => normalizeCustomPresets([{...one, id: 'Not Valid'}]), /invalid preset id/);
   assert.throws(() => normalizeCustomPresets([{...one, prompt: '  '}]), /prompt must not be empty/);

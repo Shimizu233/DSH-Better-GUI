@@ -2,9 +2,9 @@
 //
 // The browser client (lib/client.js) intercepts the sidebar workspace hover
 // card click and POSTs the workspace directory to
-// `/dsh-workspace-open-dir/open`. This host half then:
+// `/dsh-better-gui/workspace-open`. This host half then:
 //   1. Opens the directory through the same host RPC the official
-//      "open in app" surface uses (`sessionController.openWorkspacePath`), so
+//      "open in app" surface uses (`desktopFiles.open`), so
 //      the Windows path encoding, WSL translation, and failure semantics all
 //      match the official behavior.
 //   2. Raises the resulting Explorer window to the foreground.
@@ -69,6 +69,10 @@ interface WebServerService {
 
 interface SessionControllerService {
 	openWorkspacePath: (input: {path: string}, signal: AbortSignal) => unknown;
+}
+
+interface DesktopFilesService {
+	open: (input: {path: string}, signal: AbortSignal) => unknown;
 }
 
 const OPEN_ROUTE = "/dsh-better-gui/workspace-open";
@@ -262,17 +266,21 @@ export function apply(ctx: Context, isEnabled: () => boolean = () => true): void
 		ctxLogger?.warn?.("[dsh-workspace-open-dir] webServer unavailable; open route not registered");
 		return;
 	}
-	// `openWorkspacePath` is a typert Remote method on the `sessionController`
-	// host service (its `session` namespace is the client-facing remote name).
-	// It is resolved per request so this row never stalls waiting for services
-	// that the host publishes later.
+	// Native opening moved from sessionController.openWorkspacePath to
+	// desktopFiles.open in dsh 0.2.3-alpha.3. Prefer the current service and
+	// retain the old one only as an optional compatibility fallback. Resolution
+	// stays per-request so this row never stalls waiting for late services.
 	const openWorkspacePath = (dir: string): unknown => {
-		const ctrl = ctx.get("sessionController") as SessionControllerService | undefined;
-		if (ctrl === void 0 || typeof ctrl.openWorkspacePath !== "function") {
-			throw new Error("sessionController not ready");
-		}
 		const ac = new AbortController();
-		return Promise.resolve(ctrl.openWorkspacePath({ path: dir }, ac.signal));
+		const desktopFiles = ctx.get("desktopFiles") as DesktopFilesService | undefined;
+		if (desktopFiles !== void 0 && typeof desktopFiles.open === "function") {
+			return Promise.resolve(desktopFiles.open({ path: dir }, ac.signal));
+		}
+		const legacy = ctx.get("sessionController") as SessionControllerService | undefined;
+		if (legacy !== void 0 && typeof legacy.openWorkspacePath === "function") {
+			return Promise.resolve(legacy.openWorkspacePath({ path: dir }, ac.signal));
+		}
+		throw new Error("desktop opening service not ready");
 	};
 
 	ctx.effect(() => {

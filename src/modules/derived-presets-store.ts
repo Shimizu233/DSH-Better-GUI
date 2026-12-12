@@ -9,7 +9,7 @@ const MAX_NAME = 80
 const MAX_DESCRIPTION = 240
 const MAX_PROMPT = 262144
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const RESERVED_IDS = new Set(['standard', 'ptc', 'minimal', 'cordis'])
+const RESERVED_IDS = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
 
 export class PresetValidationError extends Error {
   override readonly name = 'PresetValidationError'

@@ -22,8 +22,8 @@
 		//    because the dsh web host is a background process and Windows
 		//    foreground-lock blocks its SetForegroundWindow), the client
 		//    POSTs the directory to the host endpoint
-		//    `/dsh-workspace-open-dir/open`. The host half then opens the
-		//    directory through the official `remote.session.openWorkspacePath`
+		//    `/dsh-better-gui/workspace-open`. The host half then opens the
+		//    directory through the official `remote.desktopFiles.open`
 		//    RPC (same path-encoding / WSL / failure semantics as the
 		//    official "open in app" surface) AND launches a short-lived
 		//    helper process that finds the new Explorer window by its title
@@ -55,10 +55,14 @@
 
 		export interface WorkspaceClientContext extends EffectContext {
 			remote?: {
-				session: {
+				session?: {
 					openWorkspacePath: (input: {path: string}) => Promise<unknown> | unknown;
 				};
+				desktopFiles?: {
+					open: (input: {path: string}) => Promise<unknown> | unknown;
+				};
 			};
+			inject?: (names: string[], callback: (context: any) => void) => unknown;
 		}
 
 		/**
@@ -91,6 +95,15 @@
 		export function mountWorkspace(ctx: WorkspaceClientContext): () => void {
 			/** Shared open guard: ignore gestures while a launch is in flight. */
 			let opening = false;
+			let desktopFiles = ctx.remote?.desktopFiles;
+			ctx.inject?.(["remote.desktopFiles"], (scope: any) => {
+				const service = scope.remote?.desktopFiles ?? scope["remote.desktopFiles"];
+				if (service === undefined) return;
+				scope.effect(() => {
+					desktopFiles = service;
+					return () => { if (desktopFiles === service) desktopFiles = undefined; };
+				}, "dsh-better-gui: optional desktop files remote");
+			});
 
 			/**
 			 * Open the directory via the host endpoint (open + raise).
@@ -101,13 +114,19 @@
 				if (opening) return;
 				opening = true;
 				const fallback = () => {
+					const modern = desktopFiles;
 					const session = ctx.remote?.session;
-					if (session === undefined) {
+					const open = modern !== undefined && typeof modern.open === "function"
+						? () => modern.open({ path })
+						: session !== undefined && typeof session.openWorkspacePath === "function"
+							? () => session.openWorkspacePath({ path })
+							: undefined;
+					if (open === undefined) {
 						opening = false;
-						console.warn("[dsh-workspace-open-dir] remote.session is unavailable");
+						console.warn("[dsh-workspace-open-dir] no desktop opening API is available");
 						return;
 					}
-					Promise.resolve(session.openWorkspacePath({ path })).then(
+					Promise.resolve().then(open).then(
 						(result) => {
 							opening = false;
 							const outcome = result as {ok?: boolean} | null | undefined;

@@ -5,6 +5,8 @@ import { createHost, mountClient } from 'dsh-plugin-toolkit/testkit';
 const copy = {
   standardName: '标准模式喵',
   cordisName: '创造模式喵',
+  chatName: '聊天模式',
+  chatDescription: '接近 DeepSeek 网页版的聊天体验。',
   switchHint: '切换本会话的模式',
   menuLabel: '本会话模式',
   listUnavailable: '模式列表不可用',
@@ -78,6 +80,7 @@ test('official label shadowing supports keyboard selection, visible failures and
     value: {presets: [
       {id: 'standard'},
       {id: 'cordis'},
+      {id: 'chat'},
       {id: 'broken', name: 'Broken mode', broken: 'Preset failed to load'},
     ]},
   });
@@ -117,6 +120,7 @@ test('official label shadowing supports keyboard selection, visible failures and
   await panel.click('.dms-chip');
   assert.equal(panel.attributes('.dms-chip')['aria-expanded'], 'true');
   assert.equal(panel.window.document.querySelector('[role="menu"]').getAttribute('aria-label'), '本会话模式');
+  assert.match(panel.window.document.body.textContent, /聊天模式/);
   assert.equal(panel.window.document.activeElement, currentRow());
   const brokenRow = panel.window.document.querySelector('.dms-row[title="Preset failed to load"]');
   assert.equal(brokenRow.getAttribute('aria-disabled'), 'true');

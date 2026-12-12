@@ -57,6 +57,8 @@
         standardDescription: `处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。`,
         cordisName: `创造模式喵`,
         cordisDescription: `用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。`,
+        chatName: `聊天模式`,
+        chatDescription: `接近 DeepSeek 网页版的聊天体验；按需搜索和阅读链接，不读写文件或运行命令。`,
         switchHint: `切换本会话的模式`,
         menuLabel: `本会话模式`,
         listUnavailable: `模式列表不可用`,
@@ -70,6 +72,8 @@
         standardDescription: `Work with code, files, and information, with search, editing, terminal commands, and other tools available as needed.`,
         cordisName: `Creator mode`,
         cordisDescription: `Customize DSH through conversation: write plugins, add features or UI, and compose tools and prompts into new modes.`,
+        chatName: `Chat mode`,
+        chatDescription: `A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.`,
         switchHint: `Switch this session's mode`,
         menuLabel: `Session mode`,
         listUnavailable: `The mode list is unavailable`,
@@ -82,6 +86,7 @@
     const BUILT_IN_COPY: Record<string, {name: string; description: string}> = {
       standard: {name: `standardName`, description: `standardDescription`},
       cordis: {name: `cordisName`, description: `cordisDescription`},
+      chat: {name: `chatName`, description: `chatDescription`},
     }
     type ModeTranslate = (key: string) => string
     // Kept out of the picker; still reachable by the model via mode_switch.
