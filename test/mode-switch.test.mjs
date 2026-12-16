@@ -25,7 +25,7 @@ function makeService({ lock }) {
       return { id }
     },
     async remoteExportList() {
-      return { presets: [{ id: 'standard' }, { id: 'ptc' }, { id: 'minimal' }, { id: 'cordis' }], authorable: false }
+      return { presets: [{ id: 'standard' }, { id: 'chat' }, { id: 'ptc' }, { id: 'minimal' }, { id: 'cordis' }], authorable: false }
     },
   }
   return { svc, appended }
@@ -58,11 +58,13 @@ let appendedGlobal = []
 // 3) roster filtering
 {
   const { svc } = makeService({ lock: false })
-  patchAgentPresets(svc, makeLogger())
+  patchAgentPresets(svc, makeLogger(), () => true, () => ({
+    chat: {hidden: true},
+  }))
   const roster = await svc.remoteExportList()
   console.log('roster ->', roster.presets.map((p) => p.id).join(','))
   const ids = roster.presets.map((p) => p.id)
-  if (ids.includes('ptc') || ids.includes('minimal')) { console.error('FAIL hidden'); process.exit(1) }
+  if (ids.includes('chat')) { console.error('FAIL hidden'); process.exit(1) }
   if (!ids.includes('standard') || !ids.includes('cordis')) { console.error('FAIL kept'); process.exit(1) }
 }
 

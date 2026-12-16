@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { MODULE_IDS, readModuleEnabled, readSidebarVisibility, readNoAuthConfig } = await import('../dist/config.js');
+const { MODULE_IDS, readModuleEnabled, readSidebarVisibility, readNoAuthConfig, readModePresentation } = await import('../dist/config.js');
 
 test('all modules are disabled by default', () => {
   for (const id of MODULE_IDS) assert.equal(readModuleEnabled({}, id), false);
@@ -50,4 +50,19 @@ test('no-auth keeps safe defaults and validates scope reads', () => {
     relaxSourceFenceScope: 'navigation',
   });
   assert.equal(readNoAuthConfig({modules: {noAuth: {relaxSourceFenceScope: 'all'}}}).relaxSourceFenceScope, 'all');
+});
+
+test('mode presentation is empty by default and keeps only display-only overrides', () => {
+  assert.deepEqual(readModePresentation({}), {});
+  assert.deepEqual(readModePresentation({modules: {modeSwitch: {
+    presentation: {
+      standard: {name: '  标准模式测试名  '},
+      chat: {hidden: true},
+      ptc: {name: '   ', hidden: false},
+      invalid$id: {name: 'ignored', hidden: true},
+    },
+  }}}), {
+    standard: {name: '标准模式测试名'},
+    chat: {hidden: true},
+  });
 });

@@ -32,6 +32,17 @@ const moduleSwitch = z.object({
   enabled: z.boolean().default(false),
 }).default({}).volatile();
 
+const modePresentationEntry = z.object({
+  name: z.string().default(''),
+  hidden: z.boolean().default(false),
+}).default({})
+
+const modeSwitchModuleSwitch = z.object({
+  enabled: z.boolean().default(false),
+  // Empty by default: display preferences belong to the local profile, never to source.
+  presentation: z.dict(modePresentationEntry).default({}),
+}).default({}).volatile()
+
 const sidebarModuleSwitch = z.object({
   enabled: z.boolean().default(false),
   agentsAnywhere: z.boolean().default(true),
@@ -61,7 +72,7 @@ export const Config = z.object({
   modules: z.object({
     autoDefault: autoDefaultModuleSwitch,
     nekoHero: moduleSwitch,
-    modeSwitch: moduleSwitch,
+    modeSwitch: modeSwitchModuleSwitch,
     noAuth: noAuthModuleSwitch,
     derivedPresets: moduleSwitch,
     sidebarRowHider: sidebarModuleSwitch,
@@ -78,6 +89,13 @@ type MaybeVolatile<T> = T | VolatileValue<T>;
 export interface ModuleContainer {
   modules?: MaybeVolatile<Partial<Record<ModuleId, MaybeVolatile<Partial<ModuleSwitchConfig>>>>>;
 }
+
+export interface ModePresentationEntry {
+  name?: string
+  hidden?: boolean
+}
+
+export type ModePresentationMap = Record<string, ModePresentationEntry>
 
 function unwrap<T>(value: MaybeVolatile<T> | undefined): T | undefined {
   if (value === undefined) return undefined;
@@ -101,6 +119,25 @@ export function readSidebarVisibility(config: ModuleContainer | undefined): Side
   return Object.fromEntries(
     SIDEBAR_ROW_KEYS.map(key => [key, source?.[key] !== false]),
   ) as SidebarVisibility;
+}
+
+/** Read local display-only overrides; invalid entries simply behave as absent. */
+export function readModePresentation(config: ModuleContainer | undefined): ModePresentationMap {
+  const modules = unwrap(config?.modules)
+  const source = unwrap(modules?.modeSwitch) as any
+  const raw = unwrap(source?.presentation)
+  if (raw === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const result: ModePresentationMap = {}
+  for (const [id, value] of Object.entries(raw)) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) continue
+    const entry = unwrap(value) as ModePresentationEntry | undefined
+    if (entry === undefined || entry === null || typeof entry !== 'object') continue
+    const normalized: ModePresentationEntry = {}
+    if (typeof entry.name === 'string' && entry.name.trim() !== '') normalized.name = entry.name.trim().slice(0, 80)
+    if (entry.hidden === true) normalized.hidden = true
+    if (normalized.name !== undefined || normalized.hidden === true) result[id] = normalized
+  }
+  return result
 }
 
 export interface NoAuthModuleConfig {

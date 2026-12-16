@@ -10,26 +10,31 @@
 //      release drops the guard, the original path simply succeeds and the
 //      fallback never runs (forward compatible). An upgrade cannot remove it.
 //
-//   2. HIDDEN BUILT-IN PRESETS. We wrap `remoteExportList()` (the roster the
-//      browser reads) and drop the configured ids, so they vanish from both the
-//      new-task picker and Settings -> Agent presets without touching the
-//      profile patch. Un-hide by editing HIDDEN_PRESETS and restarting. The
-//      model-facing tool still lists them on purpose, so a hidden mode is never
-//      unreachable.
+//   2. DISPLAY-ONLY VISIBILITY. We wrap `remoteExportList()` and hide only
+//      official presets explicitly marked in the local presentation config.
+//      Ids, composition and custom presets are untouched. The model-facing tool
+//      still lists hidden presets on purpose, so a hidden mode stays reachable.
 //
 // The dbg migration deliberately excludes self-heal and every install-tree edit.
 // The Client half shadows the official header label through its public slot
 // cell and priority contract, without modifying official artifacts or the DOM.
 
+import type { ModePresentationMap } from '../config.js'
+
 export const name = 'dsh-mode-switch'
+
+const ROSTER_ROUTE = '/dsh-better-gui/mode-roster'
+const OFFICIAL_PRESET_IDS = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
 
 // The unified parent declares the synchronous tools dependency. `agentPresets`
 // remains a delayed module-local injection below.
 
-/** Preset ids that must not appear in the browser roster. Edit + restart. */
-const HIDDEN_PRESETS = new Set(['minimal', 'ptc'])
-
 const LOCKED_CODE = 'agent-preset/locked'
+
+/** Official presets have no custom display name in the registry; custom presets always do. */
+function isOfficialPreset(row: any): boolean {
+  return typeof row?.id === 'string' && row?.name === undefined && OFFICIAL_PRESET_IDS.has(row.id)
+}
 
 function isLockedRefusal(error: any): boolean {
   if (error === null || typeof error !== 'object') return /already started/i.test(String(error))
@@ -57,7 +62,12 @@ function enqueue(agentId: string, task: () => any): Promise<any> {
  * @param log - logger.
  * @returns {boolean} whether the instance is patched.
  */
-export function patchAgentPresets(ap: any, log: any, isEnabled: () => boolean = () => true): boolean {
+export function patchAgentPresets(
+  ap: any,
+  log: any,
+  isEnabled: () => boolean = () => true,
+  readPresentation: () => ModePresentationMap = () => ({}),
+): boolean {
   if (ap === null || typeof ap !== 'object') return false
   if (ap.__dshModeSwitchPatched === true) return true
 
@@ -99,14 +109,20 @@ export function patchAgentPresets(ap: any, log: any, isEnabled: () => boolean = 
     })
   }
 
-  // ── 2) hidden presets (browser roster only) ───────────────────────────────
+  // ── 2) display-only visibility overrides (browser roster only) ───────────
   const originalRemoteList = ap.remoteExportList
-  if (typeof originalRemoteList === 'function' && HIDDEN_PRESETS.size > 0) {
+  if (typeof originalRemoteList === 'function') {
+    ap.__dshModeSwitchOriginalRemoteList = originalRemoteList
     ap.remoteExportList = async function remoteExportList(...args: any[]) {
       const roster = await originalRemoteList.apply(this, args)
       if (!isEnabled()) return roster
       if (roster === null || typeof roster !== 'object' || !Array.isArray(roster.presets)) return roster
-      return { ...roster, presets: roster.presets.filter((row: any) => !HIDDEN_PRESETS.has(row?.id)) }
+      const presentation = readPresentation()
+      return {
+        ...roster,
+        presets: roster.presets.filter((row: any) =>
+          !isOfficialPreset(row) || presentation[row.id]?.hidden !== true),
+      }
     }
   }
 
@@ -116,8 +132,9 @@ export function patchAgentPresets(ap: any, log: any, isEnabled: () => boolean = 
     if (typeof originalRemoteList === 'function') ap.remoteExportList = originalRemoteList
     delete ap.__dshModeSwitchPatched
     delete ap.__dshModeSwitchRestore
+    delete ap.__dshModeSwitchOriginalRemoteList
   }
-  log?.info?.(`[dsh-mode-switch] agentPresets patched (hidden: ${[...HIDDEN_PRESETS].join(', ') || 'none'})`)
+  log?.info?.('[dsh-mode-switch] agentPresets patched with local display overrides')
   return true
 }
 
@@ -224,22 +241,79 @@ async function currentPresetId(agentPresets: any, agent: any): Promise<string> {
  * @param log
  * @returns whether the instance is patched.
  */
-export function ensurePatched(ctx: any, log: any, isEnabled: () => boolean = () => true): boolean {
+export function ensurePatched(
+  ctx: any,
+  log: any,
+  isEnabled: () => boolean = () => true,
+  readPresentation: () => ModePresentationMap = () => ({}),
+): boolean {
   try {
     const ap = ctx.get?.('agentPresets')
-    return patchAgentPresets(ap, log ?? ctx.logger, isEnabled)
+    return patchAgentPresets(ap, log ?? ctx.logger, isEnabled, readPresentation)
   } catch (error) {
     log?.warn?.(`[dsh-mode-switch] ensurePatched failed: ${String(error)}`)
     return false
   }
 }
 
-export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
+function isLoopback(req: any): boolean {
+  const address = req?.socket?.remoteAddress
+  return address === undefined || address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+}
+
+/** Read the unfiltered official roster for Settings; never includes custom prompts or definitions. */
+async function officialRoster(ap: any): Promise<any> {
+  const list = ap?.__dshModeSwitchOriginalRemoteList ?? ap?.remoteExportList
+  if (typeof list !== 'function') throw new Error('agentPresets roster is unavailable')
+  const roster = await list.call(ap)
+  if (roster === null || typeof roster !== 'object' || !Array.isArray(roster.presets)) return roster
+  return { ...roster, presets: roster.presets.filter(isOfficialPreset) }
+}
+
+function registerRosterRoute(ctx: any, ap: any, isEnabled: () => boolean): void {
+  const webServer = ctx.get?.('webServer')
+  if (!webServer || typeof webServer.register !== 'function') return
+  ctx.effect(() => {
+    const registration = webServer.register({
+      kind: 'exact',
+      path: ROSTER_ROUTE,
+      handler: async (req: any, res: any) => {
+        const send = (status: number, value: any) => {
+          const body = JSON.stringify(value)
+          res.writeHead(status, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Length': Buffer.byteLength(body),
+          })
+          res.end(body)
+        }
+        if (!isEnabled()) return send(404, { ok: false, error: 'mode switch module disabled' })
+        if (!isLoopback(req)) return send(403, { ok: false, error: 'loopback required' })
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          return send(405, { ok: false, error: 'method not allowed' })
+        }
+        try {
+          return send(200, await officialRoster(ap))
+        } catch (error) {
+          return send(500, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+      },
+    })
+    return () => { if (typeof registration === 'function') registration() }
+  }, 'dsh-mode-switch: official roster for display settings')
+}
+
+export function apply(
+  ctx: any,
+  isEnabled: () => boolean = () => true,
+  readPresentation: () => ModePresentationMap = () => ({}),
+): void {
   // ── runtime patches on the live service (survive upgrades; no file edits) ──
   ctx.inject(['agentPresets'], (apCtx: any) => {
     try {
       const ap = apCtx.agentPresets ?? apCtx.get?.('agentPresets')
-      patchAgentPresets(ap, ctx.logger, isEnabled)
+      patchAgentPresets(ap, ctx.logger, isEnabled, readPresentation)
+      registerRosterRoute(ctx, ap, isEnabled)
       ctx.effect(() => () => restoreAgentPresets(ap), 'dsh-better-gui: restore agent preset service')
     } catch (error) {
       ctx.logger?.warn?.(`[dsh-mode-switch] agentPresets patch failed: ${String(error)}`)
@@ -251,7 +325,7 @@ export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
   let attempts = 0
   const timer = setInterval(() => {
     attempts += 1
-    if (ensurePatched(ctx, ctx.logger, isEnabled) || attempts >= 40) clearInterval(timer)
+    if (ensurePatched(ctx, ctx.logger, isEnabled, readPresentation) || attempts >= 40) clearInterval(timer)
   }, 1500)
   if (typeof timer.unref === 'function') timer.unref()
   ctx.effect(() => () => clearInterval(timer), 'dsh-mode-switch: agentPresets patch retry')
@@ -266,9 +340,9 @@ export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
   const tool = defineTool({
     name: 'mode_switch',
     description:
-      '把当前会话切换到另一个 agent 预设(模式),例如 neko(猫娘)、standard(标准模式)、cordis(创造模式)、browser(代理模式)。' +
+      '把当前会话切换到另一个 agent 预设(模式),例如 standard(标准模式)、cordis(创造模式)。' +
       '切换走宿主 agentPresets.select 路径,成功后本会话的工具与提示词组合变为目标预设,界面上的模式标签会同步更新。' +
-      '先不带 preset 用 action=list 查看可用模式。界面被隐藏的模式(如 minimal/ptc)仍会在此列出并可切换。\n' +
+      '先不带 preset 用 action=list 查看可用模式。界面被隐藏的模式仍会在此列出并可切换。\n' +
       'Switch THIS session to another agent preset (mode). Uses the host agentPresets.select path; the UI mode label updates automatically. ' +
       'Use action=list to enumerate. UI-hidden presets stay reachable here on purpose.',
     parameters: {
@@ -278,7 +352,7 @@ export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
       },
       preset: {
         type: 'string',
-        description: '目标模式 id(如 neko / standard / cordis / browser)。 The target preset id to switch to.',
+        description: '目标模式 id(如 standard / cordis)。 The target preset id to switch to.',
       },
     },
     output: {
@@ -303,7 +377,7 @@ export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
       if (agentPresets === void 0) return { ok: false, message: 'mode_switch: agentPresets service unavailable' }
       // Guarantee the mid-session wrapper is installed before we use the service
       // (covers a boot where the inject callback did not run).
-      patchAgentPresets(agentPresets, ctx.logger, isEnabled)
+      patchAgentPresets(agentPresets, ctx.logger, isEnabled, readPresentation)
       const agent = exec?.agent
       if (agent === void 0) return { ok: false, message: 'mode_switch: no agent on this execution context' }
 
@@ -311,7 +385,8 @@ export function apply(ctx: any, isEnabled: () => boolean = () => true): void {
       const current = await currentPresetId(agentPresets, agent)
 
       if (action === 'list') {
-        const hidden = available.filter((id) => HIDDEN_PRESETS.has(id))
+        const presentation = readPresentation()
+        const hidden = available.filter((id) => presentation[id]?.hidden === true)
         return {
           ok: true, current, available,
           message: `当前模式/current: ${current || '(unknown)'}\n可用模式/available: ${available.join(', ') || '(none)'}` +

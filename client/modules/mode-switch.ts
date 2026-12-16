@@ -53,12 +53,6 @@
     // ------------------------------------------------------------- constants
     const dictionaries = {
       zh: {
-        standardName: `标准模式喵`,
-        standardDescription: `处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。`,
-        cordisName: `创造模式喵`,
-        cordisDescription: `用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。`,
-        chatName: `聊天模式`,
-        chatDescription: `接近 DeepSeek 网页版的聊天体验；按需搜索和阅读链接，不读写文件或运行命令。`,
         switchHint: `切换本会话的模式`,
         menuLabel: `本会话模式`,
         listUnavailable: `模式列表不可用`,
@@ -68,12 +62,6 @@
         loading: `正在加载模式…`,
       },
       en: {
-        standardName: `Standard mode`,
-        standardDescription: `Work with code, files, and information, with search, editing, terminal commands, and other tools available as needed.`,
-        cordisName: `Creator mode`,
-        cordisDescription: `Customize DSH through conversation: write plugins, add features or UI, and compose tools and prompts into new modes.`,
-        chatName: `Chat mode`,
-        chatDescription: `A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.`,
         switchHint: `Switch this session's mode`,
         menuLabel: `Session mode`,
         listUnavailable: `The mode list is unavailable`,
@@ -83,24 +71,33 @@
         loading: `Loading modes…`,
       },
     }
-    const BUILT_IN_COPY: Record<string, {name: string; description: string}> = {
-      standard: {name: `standardName`, description: `standardDescription`},
-      cordis: {name: `cordisName`, description: `cordisDescription`},
-      chat: {name: `chatName`, description: `chatDescription`},
+    export const OFFICIAL_COPY_KEYS: Record<string, {name: string; description: string}> = {
+      standard: {name: `presetStandardName`, description: `presetStandardDescription`},
+      cordis: {name: `presetCordisName`, description: `presetCordisDescription`},
+      chat: {name: `presetChatName`, description: `presetChatDescription`},
+      ptc: {name: `presetPtcName`, description: `presetPtcDescription`},
+      minimal: {name: `presetMinimalName`, description: `presetMinimalDescription`},
     }
     type ModeTranslate = (key: string) => string
-    // Kept out of the picker; still reachable by the model via mode_switch.
-    const HIDDEN = new Set([`minimal`, `ptc`])
-    const displayName = (row: any, t: ModeTranslate) => {
-      const key = BUILT_IN_COPY[row?.id]?.name
-      return key !== undefined ? t(key) : row?.name ?? row?.id ?? ``
+    type Presentation = Record<string, {name?: string; hidden?: boolean}>
+    const isOfficialPreset = (row: any) =>
+      typeof row?.id === `string` && row?.name === undefined && Object.hasOwn(OFFICIAL_COPY_KEYS, row.id)
+    const officialName = (id: string, presetT: ModeTranslate, presentation: Presentation) => {
+      const override = presentation[id]?.name?.trim()
+      if (override) return override.slice(0, 80)
+      const key = OFFICIAL_COPY_KEYS[id]?.name
+      return key !== undefined ? presetT(key) : id
+    }
+    const displayName = (row: any, presetT: ModeTranslate, presentation: Presentation) => {
+      if (isOfficialPreset(row)) return officialName(row.id, presetT, presentation)
+      return row?.name ?? row?.id ?? ``
     }
     /** Roster description when present; the built-in copy otherwise. */
-    const displayDesc = (row: any, t: ModeTranslate) => {
+    const displayDesc = (row: any, presetT: ModeTranslate) => {
       const own = row?.description
       if (typeof own === `string` && own !== ``) return own
-      const key = BUILT_IN_COPY[row?.id]?.description
-      return key !== undefined ? t(key) : ``
+      const key = OFFICIAL_COPY_KEYS[row?.id]?.description
+      return key !== undefined ? presetT(key) : ``
     }
     const presetIdOf = (session: any) => {
       const value = session?.projectionValues?.agentPreset
@@ -109,12 +106,15 @@
     const isObject = (value: any) => value !== null && typeof value === `object`
 
     /** Normalize either a RemoteResult or a bare roster into { presets } rows. */
-    function rowsOf(result: any, t: ModeTranslate) {
+    function rowsOf(result: any, t: ModeTranslate, presentation: Presentation) {
       if (!isObject(result)) return { rows: [], error: t(`listUnavailable`) }
       if (result.ok === false) return { rows: [], error: String(result.error?.message ?? t(`listUnavailable`)) }
       const payload = result.ok === true ? result.value : result
       const presets = Array.isArray(payload?.presets) ? payload.presets : []
-      return { rows: presets.filter((row: any) => !HIDDEN.has(row?.id)), error: null }
+      return {
+        rows: presets.filter((row: any) => !isOfficialPreset(row) || presentation[row.id]?.hidden !== true),
+        error: null,
+      }
     }
 
     // ------------------------------------------------------------- component
@@ -124,8 +124,10 @@
       selectPreset: (id: string, preset: string) => any
       sessionId: string
       t: ModeTranslate
+      presetT: ModeTranslate
+      presentation: Presentation
     }) {
-      const { useSessions, listPresets, selectPreset, sessionId, t } = props
+      const { useSessions, listPresets, selectPreset, sessionId, t, presetT, presentation } = props
 
       // Use the header slot's official Session standard prop, exactly as the
       // shipped AgentPresetLabel does. The projection update after a successful
@@ -146,7 +148,7 @@
         Promise.resolve()
           .then(() => listPresets())
           .then((result) => {
-            const parsed = rowsOf(result, t)
+            const parsed = rowsOf(result, t, presentation)
             setRows(parsed.rows)
             setError(parsed.error)
           })
@@ -154,7 +156,7 @@
             setRows([])
             setError(err instanceof Error ? err.message : String(err))
           })
-      }, [listPresets, t])
+      }, [listPresets, t, presentation])
 
       useEffect(() => { if (presetId !== undefined) refresh() }, [refresh, presetId])
 
@@ -262,8 +264,8 @@
 
       const current = Array.isArray(rows) ? rows.find((row) => row.id === presetId) : undefined
       const label = current !== undefined
-        ? displayName(current, t)
-        : presetId
+        ? displayName(current, presetT, presentation)
+        : officialName(presetId, presetT, presentation)
 
       const menu = open
         ? jsx(`div`, {
@@ -291,9 +293,9 @@
                         onClick: () => choose(row.id),
                         onKeyDown: (event: any) => onRowKey(event, index, row.id),
                         children: [
-                          jsx(`span`, { className: `dms-row-name`, children: displayName(row, t) }),
-                          displayDesc(row, t) !== ``
-                            ? jsx(`span`, { className: `dms-row-desc`, children: displayDesc(row, t) })
+                          jsx(`span`, { className: `dms-row-name`, children: displayName(row, presetT, presentation) }),
+                          displayDesc(row, presetT) !== ``
+                            ? jsx(`span`, { className: `dms-row-desc`, children: displayDesc(row, presetT) })
                             : null,
                           typeof row.broken === `string`
                             ? jsx(`span`, { className: `dms-row-desc`, 'data-error': `true`, children: row.broken })
@@ -345,10 +347,11 @@
     }
 
     // ----------------------------------------------------------------- plugin
-    export function mountModeSwitch(ctx: any): () => void {
+    export function mountModeSwitch(ctx: any, presentation: Presentation = {}): () => void {
       const style = ensureStyle()
       const unregisterLocale = ctx.locale.register(`mode-switch`, dictionaries)
       const t: ModeTranslate = ctx.locale.bind(`mode-switch`)
+      const presetT: ModeTranslate = ctx.locale.bind(`settings.agentPreset`)
 
       // Keep this module's optional dependency out of the unified Client entry:
       // a host without agentPresets must not disable every unrelated dbg module.
@@ -383,6 +386,8 @@
             inject: () => ({
               listPresets,
               selectPreset,
+              presetT,
+              presentation,
             }),
           },
           ModeChip,

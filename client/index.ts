@@ -35,6 +35,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => locale.register('auto-default', autoDictionaries), 'dsh-better-gui: auto review locale');
   const t: Translate = locale.bind('better-gui');
   const autoT: Translate = locale.bind('auto-default');
+  const presetT: Translate = locale.bind('settings.agentPreset');
   const form = configForms.get<BetterGuiConfig>('better-gui');
   const loadCatalog = createModelCatalogLoader(ctx);
 
@@ -62,8 +63,8 @@ export function apply(ctx: ClientContext): void {
   watchModule(
     ctx,
     form,
-    value => value?.modules.modeSwitch?.enabled === true ? {} : null,
-    () => mountModeSwitch(ctx),
+    value => value?.modules.modeSwitch?.enabled === true ? value.modules.modeSwitch.presentation ?? {} : null,
+    value => mountModeSwitch(ctx, value?.modules.modeSwitch?.presentation ?? {}),
     'dsh-better-gui: mode switch lifecycle',
   );
   ctx.effect(() => slots.inject('settings.section', () => slots.register({
@@ -71,5 +72,5 @@ export function apply(ctx: ClientContext): void {
     id: 'better-gui',
     order: 19,
     label: () => t('nav'),
-  }, () => createElement(SettingsPage, {form, t, autoT, loadCatalog}))), 'dsh-better-gui: unified settings');
+  }, () => createElement(SettingsPage, {form, t, autoT, presetT, loadCatalog}))), 'dsh-better-gui: unified settings');
 }

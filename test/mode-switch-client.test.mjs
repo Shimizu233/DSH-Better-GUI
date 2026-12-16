@@ -3,8 +3,8 @@ import test from 'node:test';
 import { createHost, mountClient } from 'dsh-plugin-toolkit/testkit';
 
 const copy = {
-  standardName: '标准模式喵',
-  cordisName: '创造模式喵',
+  standardName: '标准模式测试名',
+  cordisName: '创造模式测试名',
   chatName: '聊天模式',
   chatDescription: '接近 DeepSeek 网页版的聊天体验。',
   switchHint: '切换本会话的模式',
@@ -16,6 +16,14 @@ const copy = {
   loading: '正在加载模式…',
 };
 const t = key => copy[key] ?? key;
+const presetCopy = {
+  presetStandardName: '标准模式',
+  presetCordisName: '创造模式',
+  presetChatName: '聊天模式',
+  presetPtcName: 'PTC 模式',
+  presetMinimalName: '极简模式',
+};
+const presetT = key => presetCopy[key] ?? key;
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 function enabledForm() {
@@ -32,7 +40,15 @@ function enabledForm() {
 
 test('official label shadowing supports keyboard selection, visible failures and disposal', async () => {
   const host = createHost();
-  host.configForms = {get: enabledForm};
+  const presentation = {
+    standard: {name: '标准模式测试名'},
+    chat: {hidden: true},
+    'anonymous-custom': {hidden: true, name: '不应覆盖自定义'},
+  };
+  host.configForms = {get: () => ({
+    ...enabledForm(),
+    value: {modules: {modeSwitch: {enabled: true, presentation}}},
+  })};
   host.remote = {agentPresets: {list: async () => ({}), select: async () => ({})}};
 
   // Simulate the official AgentPresetLabel occupying its normal list cell.
@@ -81,6 +97,9 @@ test('official label shadowing supports keyboard selection, visible failures and
       {id: 'standard'},
       {id: 'cordis'},
       {id: 'chat'},
+      {id: 'minimal'},
+      {id: 'ptc'},
+      {id: 'anonymous-custom'},
       {id: 'broken', name: 'Broken mode', broken: 'Preset failed to load'},
     ]},
   });
@@ -95,9 +114,9 @@ test('official label shadowing supports keyboard selection, visible failures and
     file: 'dist/client.js',
     host,
     slot: 'conversation.session.header.actions',
-    props: {useSessions, listPresets, selectPreset, sessionId: 's1', t},
+    props: {useSessions, listPresets, selectPreset, sessionId: 's1', t, presetT, presentation},
   });
-  assert.match(panel.text(), /标准模式喵/);
+  assert.match(panel.text(), /标准模式测试名/);
   assert.equal(activeLabel().definition.priority, -1);
   assert.equal(activeLabel().definition.order, -10);
   assert.equal(activeLabel().definition.locale, 'mode-switch');
@@ -120,7 +139,11 @@ test('official label shadowing supports keyboard selection, visible failures and
   await panel.click('.dms-chip');
   assert.equal(panel.attributes('.dms-chip')['aria-expanded'], 'true');
   assert.equal(panel.window.document.querySelector('[role="menu"]').getAttribute('aria-label'), '本会话模式');
-  assert.match(panel.window.document.body.textContent, /聊天模式/);
+  assert.doesNotMatch(panel.window.document.body.textContent, /聊天模式/);
+  assert.match(panel.window.document.body.textContent, /PTC 模式/);
+  assert.match(panel.window.document.body.textContent, /极简模式/);
+  assert.match(panel.window.document.body.textContent, /anonymous-custom/);
+  assert.doesNotMatch(panel.window.document.body.textContent, /不应覆盖自定义/);
   assert.equal(panel.window.document.activeElement, currentRow());
   const brokenRow = panel.window.document.querySelector('.dms-row[title="Preset failed to load"]');
   assert.equal(brokenRow.getAttribute('aria-disabled'), 'true');
@@ -164,10 +187,37 @@ test('mode switch matches the official empty-preset behavior', async () => {
       selectPreset: async () => ({ok: true}),
       sessionId: 's1',
       t,
+      presetT,
+      presentation: {},
     },
   });
   assert.equal(panel.query('.dms-chip'), null);
   assert.equal(panel.text(), '');
   assert.equal(listCalls, 0, 'an absent preset does not fetch a roster');
+  await panel.unmount();
+});
+
+test('empty presentation keeps official names and the full roster', async () => {
+  const host = createHost();
+  host.configForms = {get: enabledForm};
+  host.remote = {agentPresets: {list: async () => ({}), select: async () => ({})}};
+  const panel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    slot: 'conversation.session.header.actions',
+    props: {
+      useSessions: selector => selector({byId: {s1: {projectionValues: {agentPreset: 'standard'}}}}),
+      listPresets: async () => ({ok: true, value: {presets: [{id: 'standard'}, {id: 'minimal'}]}}),
+      selectPreset: async () => ({ok: true}),
+      sessionId: 's1',
+      t,
+      presetT,
+      presentation: {},
+    },
+  });
+  assert.match(panel.text(), /标准模式/);
+  assert.doesNotMatch(panel.text(), /标准模式测试名/);
+  await panel.click('.dms-chip');
+  assert.match(panel.window.document.body.textContent, /极简模式/);
   await panel.unmount();
 });

@@ -4,6 +4,7 @@ import type { ConfigForm, SettingsPathOp } from './contracts';
 import { NekoHeroSection } from './modules/neko-hero';
 import { AutoReviewSettings } from './modules/auto-default';
 import { DerivedPresetsSettings } from './modules/derived-presets';
+import { ModePresentationSettings, type ModePresentationMap } from './modules/mode-presentation';
 import {
   DEFAULT_SIDEBAR_VISIBILITY,
   SidebarShortcuts,
@@ -21,9 +22,14 @@ interface NoAuthConfig extends ModuleSwitch {
   relaxSourceFenceScope?: 'navigation' | 'all';
 }
 
+interface ModeSwitchConfig extends ModuleSwitch {
+  presentation?: ModePresentationMap;
+}
+
 export interface BetterGuiConfig {
   review?: any;
   modules: Partial<Record<ModuleId, ModuleSwitch>> & {
+    modeSwitch?: ModeSwitchConfig;
     sidebarRowHider?: SidebarConfig;
     noAuth?: NoAuthConfig;
   };
@@ -57,6 +63,15 @@ export const dictionaries = {
     'neko.description': '自定义首页标题、角标、字号与轮播文案。',
     'mode.title': '模式切换',
     'mode.description': '提供模式工具、会话内热切换，并将官方顶部模式标签替换为可切换菜单。',
+    'modePresentation.help': '这里只修改 dbg 菜单中的显示名称与显隐，不改变模式 id、工具或 Prompt。名称留空并失焦即可恢复官方名称。',
+    'modePresentation.loading': '正在读取官方模式清单…',
+    'modePresentation.failed': '官方模式清单读取失败：{message}',
+    'modePresentation.retry': '重试',
+    'modePresentation.invalid': '宿主返回了无法识别的模式清单。',
+    'modePresentation.name': '显示名称',
+    'modePresentation.visible': '显示',
+    'modePresentation.reset': '重置',
+    'modePresentation.custom': '自定义模式不在这张表中覆盖；请使用下方「自定义预设」完整管理。隐藏的官方模式仍可由 mode_switch 工具选择。',
     'noAuth.title': '本机认证与来源围栏',
     'noAuth.description': '管理本机免令牌及来源围栏行为；安全边界会在后续迁移中保留。',
     'noAuth.allowRemote': '允许在非回环 trustedHosts 部署上启用（高风险）',
@@ -113,6 +128,15 @@ export const dictionaries = {
     'neko.description': 'Customize the home title, badge, font sizes, and rotating copy.',
     'mode.title': 'Mode switching',
     'mode.description': 'Provide the mode tool and in-session switching, replacing the official header label with a switcher.',
+    'modePresentation.help': 'Only change names and visibility in the dbg menu. Preset ids, tools, and prompts stay untouched. Clear a name and leave the field to restore the official name.',
+    'modePresentation.loading': 'Loading the official preset roster…',
+    'modePresentation.failed': 'Could not load the official preset roster: {message}',
+    'modePresentation.retry': 'Retry',
+    'modePresentation.invalid': 'The Host returned an unrecognized preset roster.',
+    'modePresentation.name': 'Display name',
+    'modePresentation.visible': 'Visible',
+    'modePresentation.reset': 'Reset',
+    'modePresentation.custom': 'Custom modes are managed fully in Custom presets below, not overridden here. Hidden official presets remain available to the mode_switch tool.',
     'noAuth.title': 'Local authentication and source fence',
     'noAuth.description': 'Manage local token admission and source-fence behavior while preserving the safety gates.',
     'noAuth.allowRemote': 'Enable for non-loopback trustedHosts deployments (high risk)',
@@ -190,7 +214,13 @@ const CSS = `
 .dbg-input:focus-visible,.dbg-textarea:focus-visible,.dbg-select:focus-visible,.dbg-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .dbg-derived{display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--dsw-alias-border-l2);padding-top:14px}
 .dbg-status{min-height:20px;margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}
+.dbg-mode-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,2fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.dbg-mode-row:last-child{border-bottom:0}
+.dbg-mode-id{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dbg-mode-name-label{display:flex;align-items:center;gap:8px;font-size:12px}
+.dbg-mode-name-label .dbg-input{min-width:0}
 @media(max-width:640px){.dbg-card__head{gap:12px}}
+@media(max-width:640px){.dbg-mode-row{grid-template-columns:1fr auto}.dbg-mode-name-label{grid-column:1/-1}}
 `;
 
 function Switch(props: {
@@ -213,10 +243,11 @@ function Switch(props: {
   ><span className="dbg-switch__thumb" aria-hidden="true" /></button>;
 }
 
-export function SettingsPage({form, t, autoT, loadCatalog}: {
+export function SettingsPage({form, t, autoT, presetT, loadCatalog}: {
   form: ConfigForm<BetterGuiConfig>;
   t: Translate;
   autoT: Translate;
+  presetT: Translate;
   loadCatalog: () => Promise<any>;
 }) {
   const [snapshot, setSnapshot] = React.useState(() => form.getSnapshot());
@@ -242,6 +273,7 @@ export function SettingsPage({form, t, autoT, loadCatalog}: {
   const disabled = snapshot.status !== 'ready' || !snapshot.writable || pending > 0;
   const sidebar = config?.modules.sidebarRowHider;
   const noAuth = config?.modules.noAuth;
+  const modePresentation = config?.modules.modeSwitch?.presentation ?? {};
   const visibility: SidebarVisibility = {
     ...DEFAULT_SIDEBAR_VISIBILITY,
     ...sidebar,
@@ -286,6 +318,13 @@ export function SettingsPage({form, t, autoT, loadCatalog}: {
         </div> : null}
         {module.id === 'nekoHero' && enabled ? <NekoHeroSection /> : null}
         {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} loadCatalog={loadCatalog} t={autoT} /> : null}
+        {module.id === 'modeSwitch' && enabled ? <ModePresentationSettings
+          t={t}
+          presetT={presetT}
+          presentation={modePresentation}
+          disabled={disabled}
+          commit={commit}
+        /> : null}
         {module.id === 'derivedPresets' && enabled ? <DerivedPresetsSettings t={t} /> : null}
         {module.id === 'noAuth' ? <div className="dbg-fields">
           <p className="dbg-note">{t('noAuth.warning')}</p>
