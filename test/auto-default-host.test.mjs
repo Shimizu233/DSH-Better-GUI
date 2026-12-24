@@ -41,6 +41,7 @@ function createHarness(autoPresent, rootConfig = {}) {
   };
   const llm = {stream: options => options};
   const services = {permissionPresets: pp, settings, llm};
+  const listeners = [];
   const logger = {info() {}, warn() {}};
 
   function contextFor(name) {
@@ -56,11 +57,18 @@ function createHarness(autoPresent, rootConfig = {}) {
         const dispose = callback();
         if (typeof dispose === 'function') disposers.push(dispose);
       },
+      on(event, listener) {
+        listeners.push({event, listener});
+        return () => {
+          const index = listeners.findIndex(row => row.listener === listener);
+          if (index !== -1) listeners.splice(index, 1);
+        };
+      },
     };
   }
 
   const ctx = contextFor('root');
-  return {ctx, pp, settings, llm, calls, disposers, writes, rootConfig};
+  return {ctx, pp, settings, llm, calls, disposers, writes, rootConfig, listeners};
 }
 
 test('auto-default passes through while the official prerequisite is absent', () => {
@@ -78,11 +86,12 @@ test('auto-default stays inert while its module switch is disabled', () => {
 });
 
 test('auto-default wraps only with the prerequisite and immediately honors disable', () => {
-  const {ctx, pp, llm, calls, disposers} = createHarness(true);
+  const {ctx, pp, llm, calls, disposers, listeners} = createHarness(true);
   let enabled = true;
   autoDefault.apply(ctx, {}, () => enabled);
   assert.ok(calls.includes('llm'));
   assert.ok(calls.includes('settings'));
+  assert.equal(listeners.some(row => row.event === 'llm/stream'), true, 'review override installs on llm/stream');
   assert.equal(pp.defaultSettings().defaultPreset, 'auto');
   assert.equal(pp.catalog().defaultPreset, 'auto');
 
@@ -94,6 +103,7 @@ test('auto-default wraps only with the prerequisite and immediately honors disab
 
   for (const dispose of disposers.reverse()) dispose();
   assert.equal(pp.defaultSettings().defaultPreset, 'workspace-write');
+  assert.equal(listeners.some(row => row.event === 'llm/stream'), false, 'disposal removes the llm/stream listener');
 });
 
 test('auto-default honors an Auto integration that registers after permissionPresets', () => {

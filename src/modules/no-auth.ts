@@ -264,7 +264,7 @@ export function apply(ctx: any, config: any, isEnabled: () => boolean = () => tr
   // the sub-service through Cordis' documented optional getter instead of
   // dereferencing a service property that requires a parent inject entry.
   const authentication = typeof ctx.get === 'function'
-    ? ctx.get('connection.authentication')
+    ? (ctx.get('connection:authentication') ?? ctx.get('connection.authentication') ?? connection.authentication)
     : connection.authentication
   if (authentication === null || typeof authentication !== 'object'
     || typeof authentication.register !== 'function') {

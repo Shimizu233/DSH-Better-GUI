@@ -19,8 +19,8 @@
  *      配置。官方 permission.defaultPreset 仅作模块停用时的安全回退，绝不把
  *      官方构造器不认识的 'auto' 写进去。
  *
- * 所有包装都在 ctx.effect 内安装并在卸载时还原；任一方法在未来版本里消失
- * 时对应包装自动跳过（不抛错），最坏情况退化为“使用宿主自己的默认值”。
+ * 评审请求覆盖通过公开的 `llm/stream` 中间件安装（同时覆盖直接 stream 与
+ * prepareCall 后的 prepared stream）；其余包装在 ctx.effect 内安装并在卸载时还原。
  *
  * 运行时只依赖与 DSH 同版本的 @deepseek-ai/schemastery，用于声明可编辑配置；
  * 其余能力通过宿主服务注入，不修改 DSH 安装目录。
