@@ -70,4 +70,4 @@ npm run build
 
 ## License
 
-[MIT](LICENSE) © 2026 Shimizu233
+[MITNC-1.0](LICENSE) © 2026 Shimizu233
