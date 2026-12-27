@@ -2,11 +2,11 @@
 
 一个面向 DeepSeek Harness 的本地增强插件：把多个独立小插件收进同一个包，并在同一个设置页面里分别控制各模块。
 
-> 最新预构建版本为 [`v0.1.5`](https://github.com/Shimizu233/DSH-Better-GUI/releases/tag/v0.1.5)，提供 Windows x64 ZIP、SHA256 校验文件与 JSON 元数据。
+> 最新预构建版本为 [`v0.1.6`](https://github.com/Shimizu233/DSH-Better-GUI/releases/tag/v0.1.6)，提供 Windows x64 ZIP、SHA256 校验文件与 JSON 元数据。
 
 ## Requirements
 
-- DeepSeek Harness `>=0.3.0-rc.5 <0.5.0-0`
+- DeepSeek Harness `>=0.3.0-rc.5 <2.0.0-0`
 - 源码构建需要 Node.js `>=22.5` 与 npm；Windows 预构建包安装后不需要这些工具
 
 ### 兼容内核版本
@@ -15,6 +15,7 @@
 | --- | --- |
 | `0.3.0-rc.5` | 支持 |
 | `0.4.0-alpha.1` | 支持 |
+| `0.4.0-rc.1` | 支持 |
 
 ## 目标模块
 
@@ -55,7 +56,7 @@ unregister()
 
 ### Windows x64
 
-从 [Releases](https://github.com/Shimizu233/DSH-Better-GUI/releases) 下载 `dsh-better-gui-0.1.5-win32-x64.zip` 及同名 `.zip.sha256` 校验文件。ZIP 包含构建产物与生产依赖（当前版本无额外运行时依赖），解压后通过 DSH 的插件管理器添加该目录即可，不需要执行 npm 或构建命令。
+从 [Releases](https://github.com/Shimizu233/DSH-Better-GUI/releases) 下载 `dsh-better-gui-0.1.6-win32-x64.zip` 及同名 `.zip.sha256` 校验文件。ZIP 包含构建产物与生产依赖（当前版本无额外运行时依赖），解压后通过 DSH 的插件管理器添加该目录即可，不需要执行 npm 或构建命令。
 
 ### 其他系统
 
