@@ -59,6 +59,7 @@ test('custom preset editor adds, edits, saves, and deletes through the Host API'
 
     await panel.click('[data-dbg-preset-add]');
     await edit(panel, '[data-dbg-preset-name="1"]', 'Second');
+    await edit(panel, '[data-dbg-preset-description="1"]', 'Second description');
     await edit(panel, '[data-dbg-preset-prompt="1"]', 'SECOND');
     await panel.react.act(async () => {
       const select = panel.must('[data-dbg-preset-mode="1"]');
@@ -70,6 +71,7 @@ test('custom preset editor adds, edits, saves, and deletes through the Host API'
     assert.equal(writes.length, 1);
     assert.equal(writes[0].presets[1].id, 'custom-2');
     assert.equal(writes[0].presets[1].name, 'Second');
+    assert.equal(writes[0].presets[1].description, 'Second description');
     assert.equal(writes[0].presets[1].prompt, 'SECOND');
     assert.equal(writes[0].presets[1].mode, 'append');
     assert.match(panel.text(), /Presets saved and applied/);

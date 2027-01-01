@@ -104,6 +104,12 @@ export function DerivedPresetsSettings({t}: {t: Translate}) {
           disabled={saving} onChange={event => update(index, {name: event.target.value})} />
       </label>
       <label className="dbg-check-row">
+        <span>{t('derived.descriptionField')}</span>
+        <input className="dbg-input" value={preset.description ?? ''} placeholder={t('derived.descriptionPlaceholder')}
+          maxLength={240} data-dbg-preset-description={index}
+          disabled={saving} onChange={event => update(index, {description: event.target.value})} />
+      </label>
+      <label className="dbg-check-row">
         <span>{t('derived.mode')}</span>
         <select className="dbg-select" value={preset.mode} data-dbg-preset-mode={index}
           disabled={saving} onChange={event => update(index, {mode: event.target.value as PromptMode})}>

@@ -191,6 +191,10 @@ test('validation rejects collisions, malformed ids, and empty prompts', () => {
   assert.throws(() => normalizeCustomPresets([{...one, id: 'Not Valid'}]), /invalid preset id/);
   assert.throws(() => normalizeCustomPresets([{...one, prompt: '  '}]), /prompt must not be empty/);
   assert.equal(normalizeCustomPresets([{...one, prompt: '  exact whitespace  '}])[0].prompt, '  exact whitespace  ');
+  assert.equal(normalizeCustomPresets([{...one, description: '  自定义简介  '}])[0].description, '自定义简介');
+  assert.equal('description' in normalizeCustomPresets([{...one, description: '   '}])[0], false);
+  assert.equal(buildCustomDefinition({...one, description: '自定义简介'}).description, '自定义简介');
+  assert.equal(buildCustomDefinition({...one, description: '   '}).description, '自定义 Prompt 预设；工具与配置跟随上游 ptc（智能体模式）。');
 });
 
 test('private preset JSON persists atomically and keeps the previous document', () => {

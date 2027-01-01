@@ -88,7 +88,9 @@ export function buildCustomDefinition(spec: CustomPreset) {
     ...restBase,
     id: spec.id,
     name: spec.name,
-    description: spec.description ?? '自定义 Prompt 预设；工具与配置跟随上游 ptc（智能体模式）。',
+    description: spec.description && spec.description.trim() !== ''
+      ? spec.description
+      : '自定义 Prompt 预设；工具与配置跟随上游 ptc（智能体模式）。',
     order: spec.order ?? 20,
     plugins,
   }

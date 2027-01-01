@@ -53,8 +53,9 @@ export function normalizeCustomPresets(value: unknown): CustomPreset[] {
       mode: mode as PromptMode,
       order,
     }
-    if (input.description !== undefined && input.description !== '') {
-      output.description = text(input.description, 'description', MAX_DESCRIPTION, false)
+    if (input.description !== undefined) {
+      const description = text(input.description, 'description', MAX_DESCRIPTION, false)
+      if (description !== '') output.description = description
     }
     return output
   })
