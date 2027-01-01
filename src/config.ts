@@ -33,7 +33,7 @@ const moduleSwitch = z.object({
 
 const modePresentationEntry = z.object({
   name: z.string().default(''),
-  hidden: z.boolean().default(false),
+  hidden: z.boolean(),
 }).default({})
 
 const modeSwitchModuleSwitch = z.object({
@@ -132,8 +132,8 @@ export function readModePresentation(config: ModuleContainer | undefined): ModeP
     if (entry === undefined || entry === null || typeof entry !== 'object') continue
     const normalized: ModePresentationEntry = {}
     if (typeof entry.name === 'string' && entry.name.trim() !== '') normalized.name = entry.name.trim().slice(0, 80)
-    if (entry.hidden === true) normalized.hidden = true
-    if (normalized.name !== undefined || normalized.hidden === true) result[id] = normalized
+    if (typeof entry.hidden === 'boolean') normalized.hidden = entry.hidden
+    if (normalized.name !== undefined || normalized.hidden !== undefined) result[id] = normalized
   }
   return result
 }

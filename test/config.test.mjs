@@ -68,17 +68,20 @@ test('no-auth keeps safe defaults and validates scope reads', () => {
   assert.equal(readNoAuthConfig({modules: {noAuth: {relaxSourceFenceScope: 'all'}}}).relaxSourceFenceScope, 'all');
 });
 
-test('mode presentation is empty by default and keeps only display-only overrides', () => {
+test('mode presentation is empty by default and keeps tri-state hidden overrides', () => {
   assert.deepEqual(readModePresentation({}), {});
   assert.deepEqual(readModePresentation({modules: {modeSwitch: {
     presentation: {
       standard: {name: '  标准模式测试名  '},
       chat: {hidden: true},
+      minimal: {hidden: false},
       ptc: {name: '   ', hidden: false},
       invalid$id: {name: 'ignored', hidden: true},
     },
   }}}), {
     standard: {name: '标准模式测试名'},
     chat: {hidden: true},
+    minimal: {hidden: false},
+    ptc: {hidden: false},
   });
 });

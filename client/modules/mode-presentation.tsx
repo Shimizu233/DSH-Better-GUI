@@ -1,7 +1,7 @@
 import * as React from 'react';
-import type { SettingsPathOp } from '../contracts';
+import type { ConfigForm, ConfigForms, SettingsPathOp } from '../contracts';
 import type { Translate } from '../settings';
-import { OFFICIAL_COPY_KEYS, translateOfficialCopy } from './mode-switch';
+import { OFFICIAL_COPY_KEYS, translateOfficialCopy, tryConfigForm } from './mode-switch';
 
 const ROSTER_ROUTE = '/dsh-better-gui/mode-roster';
 
@@ -10,6 +10,14 @@ interface OfficialPresetRow {
   name?: string;
   description?: string;
   broken?: string;
+  isDefault?: boolean;
+  availability?: string;
+}
+
+interface RosterMeta {
+  legacyIds: ReadonlySet<string>;
+  legacyEnabled?: boolean;
+  chatManagedByHost: boolean;
 }
 
 export interface ModePresentationEntry {
@@ -25,6 +33,8 @@ interface ModePresentationSettingsProps {
   presentation: ModePresentationMap;
   disabled: boolean;
   commit: (ops: readonly SettingsPathOp[]) => Promise<void>;
+  configForms?: ConfigForms;
+  betterGuiForm?: ConfigForm<any>;
 }
 
 function officialName(id: string, presetT: Translate): string {
@@ -32,14 +42,48 @@ function officialName(id: string, presetT: Translate): string {
   return translateOfficialCopy(presetT, entry?.name, entry?.fallbackName, id);
 }
 
-/** Edit display-only preferences while preserving every preset's actual composition. */
+/** Edit display-only preferences while staying synchronized with DSH's native mode visibility switches. */
 export function ModePresentationSettings({
-  t, presetT, presentation, disabled, commit,
+  t, presetT, presentation, disabled, commit, configForms, betterGuiForm,
 }: ModePresentationSettingsProps) {
   const [rows, setRows] = React.useState<OfficialPresetRow[] | null>(null);
+  const [rosterMeta, setRosterMeta] = React.useState<RosterMeta>({
+    legacyIds: new Set(),
+    chatManagedByHost: false,
+  });
   const [error, setError] = React.useState<string | null>(null);
+  const [syncing, setSyncing] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
+
+  const chatForm = React.useMemo(
+    () => tryConfigForm<{ chatEnabled?: boolean }>(configForms, 'ui-agent-preset', betterGuiForm),
+    [configForms, betterGuiForm],
+  );
+  const registryForm = React.useMemo(
+    () => tryConfigForm<{ legacyEnabled?: boolean }>(configForms, 'agent-preset-registry', betterGuiForm),
+    [configForms, betterGuiForm],
+  );
+  const [chatSnap, setChatSnap] = React.useState(() => chatForm?.getSnapshot());
+  const [regSnap, setRegSnap] = React.useState(() => registryForm?.getSnapshot());
+
+  React.useEffect(() => {
+    if (!chatForm) {
+      setChatSnap(undefined);
+      return undefined;
+    }
+    setChatSnap(chatForm.getSnapshot());
+    return chatForm.subscribe(() => setChatSnap(chatForm.getSnapshot()));
+  }, [chatForm]);
+
+  React.useEffect(() => {
+    if (!registryForm) {
+      setRegSnap(undefined);
+      return undefined;
+    }
+    setRegSnap(registryForm.getSnapshot());
+    return registryForm.subscribe(() => setRegSnap(registryForm.getSnapshot()));
+  }, [registryForm]);
 
   React.useEffect(() => {
     let active = true;
@@ -49,7 +93,13 @@ export function ModePresentationSettings({
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const roster = await response.json();
         if (!Array.isArray(roster?.presets)) throw new Error(t('modePresentation.invalid'));
-        if (active) setRows(roster.presets.filter((row: any) => typeof row?.id === 'string'));
+        if (!active) return;
+        setRows(roster.presets.filter((row: any) => typeof row?.id === 'string'));
+        setRosterMeta({
+          legacyIds: new Set(Array.isArray(roster.legacyIds) ? roster.legacyIds : []),
+          legacyEnabled: typeof roster.legacyEnabled === 'boolean' ? roster.legacyEnabled : undefined,
+          chatManagedByHost: roster.chatManagedByHost === true,
+        });
       })
       .catch(reason => {
         if (!active) return;
@@ -58,6 +108,30 @@ export function ModePresentationSettings({
       });
     return () => { active = false; };
   }, [attempt, t]);
+
+  const mutateHostForm = async (
+    targetForm: ConfigForm<any>,
+    ops: readonly SettingsPathOp[],
+    staleHiddenId?: string,
+  ) => {
+    setSyncing(true);
+    setError(null);
+    try {
+      const accepted = await targetForm.mutate(ops);
+      if (!accepted) {
+        setError(t('saveRejected'));
+        return;
+      }
+      if (staleHiddenId !== undefined && presentation[staleHiddenId]?.hidden !== undefined) {
+        await commit([{op: 'unset', path: ['modules', 'modeSwitch', 'presentation', staleHiddenId, 'hidden']}]);
+      }
+      setAttempt(value => value + 1);
+    } catch (reason) {
+      setError(t('saveFailed', {message: reason instanceof Error ? reason.message : String(reason)}));
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const saveName = (id: string) => {
     const value = (drafts[id] ?? presentation[id]?.name ?? '').trim();
@@ -79,7 +153,61 @@ export function ModePresentationSettings({
     {rows !== null && error === null ? rows.map(row => {
       const id = row.id;
       const original = officialName(id, presetT);
-      const hidden = presentation[id]?.hidden === true;
+      const isLegacyManaged = rosterMeta.legacyIds.has(id) && typeof rosterMeta.legacyEnabled === 'boolean';
+      const isChatManaged = id === 'chat' && (rosterMeta.chatManagedByHost || chatSnap?.status === 'ready');
+      const isHostHidden = row.availability === 'hidden';
+      const chatIsDefault = row.isDefault === true;
+
+      let visible: boolean;
+      let toggleDisabled: boolean;
+      let onToggle: (nextVisible: boolean) => void;
+
+      if (isLegacyManaged) {
+        visible = regSnap?.status === 'ready' && typeof regSnap.value?.legacyEnabled === 'boolean'
+          ? regSnap.value.legacyEnabled
+          : (rosterMeta.legacyEnabled as boolean);
+        toggleDisabled = disabled || syncing || (registryForm !== undefined && (regSnap?.status !== 'ready' || !regSnap.writable));
+        onToggle = nextVisible => {
+          if (registryForm) {
+            void mutateHostForm(registryForm, [{op: 'set', path: ['legacyEnabled'], value: nextVisible}], id);
+          } else {
+            void commit(nextVisible
+              ? [{op: 'unset', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden']}]
+              : [{op: 'set', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden'], value: true}]);
+          }
+        };
+      } else if (isChatManaged) {
+        visible = chatForm !== undefined && chatSnap?.status === 'ready'
+          ? (chatIsDefault || chatSnap.value?.chatEnabled === true)
+          : presentation[id]?.hidden !== true;
+        toggleDisabled = disabled || syncing || chatIsDefault || (chatForm !== undefined && (chatSnap?.status !== 'ready' || !chatSnap.writable));
+        onToggle = nextVisible => {
+          if (chatForm) {
+            void mutateHostForm(chatForm, [{op: 'set', path: ['chatEnabled'], value: nextVisible}], id);
+          } else {
+            void commit(nextVisible
+              ? [{op: 'unset', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden']}]
+              : [{op: 'set', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden'], value: true}]);
+          }
+        };
+      } else if (isHostHidden) {
+        visible = presentation[id]?.hidden === false;
+        toggleDisabled = disabled || syncing;
+        onToggle = nextVisible => {
+          void commit(nextVisible
+            ? [{op: 'set', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden'], value: false}]
+            : [{op: 'unset', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden']}]);
+        };
+      } else {
+        visible = presentation[id]?.hidden !== true;
+        toggleDisabled = disabled || syncing;
+        onToggle = nextVisible => {
+          void commit(nextVisible
+            ? [{op: 'unset', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden']}]
+            : [{op: 'set', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden'], value: true}]);
+        };
+      }
+
       const value = drafts[id] ?? presentation[id]?.name ?? '';
       return <div className="dbg-mode-row" data-dbg-mode-row={id} key={id}>
         <div className="dbg-mode-id">
@@ -106,21 +234,17 @@ export function ModePresentationSettings({
           <input
             className="dbg-check"
             type="checkbox"
-            checked={!hidden}
-            disabled={disabled}
+            checked={visible}
+            disabled={toggleDisabled}
             data-dbg-mode-visible={id}
-            onChange={event => {
-              void commit(event.target.checked
-                ? [{op: 'unset', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden']}]
-                : [{op: 'set', path: ['modules', 'modeSwitch', 'presentation', id, 'hidden'], value: true}]);
-            }}
+            onChange={event => onToggle(event.target.checked)}
           />
           <span>{t('modePresentation.visible')}</span>
         </label>
         <button
           type="button"
           className="dbg-button"
-          disabled={disabled}
+          disabled={disabled || syncing}
           data-dbg-mode-reset={id}
           onClick={() => {
             setDrafts(current => {

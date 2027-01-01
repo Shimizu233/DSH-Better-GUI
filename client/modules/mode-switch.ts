@@ -1,9 +1,26 @@
     import * as react from 'react'
     import * as jsxRuntime from 'react/jsx-runtime'
+    import type { ConfigForm, ConfigForms } from '../contracts'
     declare const require: (id: string) => any
     const { useState, useEffect, useRef, useCallback, useId } = react
     const jsx = jsxRuntime.jsx
     const jsxs = jsxRuntime.jsxs
+
+    /** Safely resolve a sibling ConfigForm, rejecting mocks that echo the same form instance. */
+    export function tryConfigForm<T>(
+      configForms: ConfigForms | undefined,
+      namespace: string,
+      excludeForm?: unknown,
+    ): ConfigForm<T> | undefined {
+      if (!configForms || typeof configForms.get !== 'function') return undefined
+      try {
+        const form = configForms.get<T>(namespace)
+        if (!form || form === excludeForm) return undefined
+        return form
+      } catch {
+        return undefined
+      }
+    }
 
     // Portal so the panel escapes the header's overflow/transform box, which
     // otherwise clips a fixed-position child (header rows use transforms).
@@ -136,13 +153,27 @@
     const isObject = (value: any) => value !== null && typeof value === `object`
 
     /** Normalize either a RemoteResult or a bare roster into { presets } rows. */
-    function rowsOf(result: any, t: ModeTranslate, presentation: Presentation) {
+    function rowsOf(
+      result: any,
+      t: ModeTranslate,
+      presentation: Presentation,
+      chatPolicy?: { managed: boolean; enabled: boolean },
+    ) {
       if (!isObject(result)) return { rows: [], error: t(`listUnavailable`) }
       if (result.ok === false) return { rows: [], error: String(result.error?.message ?? t(`listUnavailable`)) }
       const payload = result.ok === true ? result.value : result
       const presets = Array.isArray(payload?.presets) ? payload.presets : []
+      const legacyManaged = typeof payload?.legacyEnabled === 'boolean'
+      const legacyIds = new Set(Array.isArray(payload?.legacyIds) ? payload.legacyIds : [])
       return {
-        rows: presets.filter((row: any) => !isOfficialPreset(row) || presentation[row.id]?.hidden !== true),
+        rows: presets.filter((row: any) => {
+          if (!isOfficialPreset(row)) return true
+          if (row.id === `chat` && chatPolicy?.managed === true) {
+            return row.isDefault === true || chatPolicy.enabled === true
+          }
+          if (legacyManaged && legacyIds.has(row.id)) return true
+          return presentation[row.id]?.hidden !== true
+        }),
         error: null,
       }
     }
@@ -156,13 +187,26 @@
       t: ModeTranslate
       presetT: ModeTranslate
       presentation: Presentation
+      chatForm?: ConfigForm<{ chatEnabled?: boolean }>
     }) {
-      const { useSessions, listPresets, selectPreset, sessionId, t, presetT, presentation } = props
+      const { useSessions, listPresets, selectPreset, sessionId, t, presetT, presentation, chatForm } = props
 
       // Use the header slot's official Session standard prop, exactly as the
       // shipped AgentPresetLabel does. The projection update after a successful
       // switch therefore refreshes this replacement without a second store.
       const presetId = useSessions((state: any) => presetIdOf(state?.byId?.[sessionId]))
+
+      const [chatSnap, setChatSnap] = useState(() => chatForm?.getSnapshot())
+      useEffect(() => {
+        if (!chatForm) {
+          setChatSnap(undefined)
+          return undefined
+        }
+        setChatSnap(chatForm.getSnapshot())
+        return chatForm.subscribe(() => setChatSnap(chatForm.getSnapshot()))
+      }, [chatForm])
+      const chatManaged = chatSnap?.status === 'ready'
+      const chatEnabled = chatSnap?.value?.chatEnabled === true
 
       const [rows, setRows] = useState<any[] | null>(null)
       const [error, setError] = useState<string | null>(null)
@@ -178,7 +222,7 @@
         Promise.resolve()
           .then(() => listPresets())
           .then((result) => {
-            const parsed = rowsOf(result, t, presentation)
+            const parsed = rowsOf(result, t, presentation, { managed: chatManaged, enabled: chatEnabled })
             setRows(parsed.rows)
             setError(parsed.error)
           })
@@ -186,7 +230,7 @@
             setRows([])
             setError(err instanceof Error ? err.message : String(err))
           })
-      }, [listPresets, t, presentation])
+      }, [listPresets, t, presentation, chatManaged, chatEnabled])
 
       useEffect(() => { if (presetId !== undefined) refresh() }, [refresh, presetId])
 
@@ -401,6 +445,10 @@
       const listPresets = () => service().list()
       const selectPreset = (id: string, preset: string) => service().select(id, preset)
 
+      const configForms = ctx.configForms ?? ctx.get?.(`configForms`)
+      const betterGuiForm = tryConfigForm(configForms, `better-gui`)
+      const chatForm = tryConfigForm<{ chatEnabled?: boolean }>(configForms, `ui-agent-preset`, betterGuiForm)
+
       const register = () =>
         ctx.slots.register(
           {
@@ -418,6 +466,7 @@
               selectPreset,
               presetT,
               presentation,
+              chatForm,
             }),
           },
           ModeChip,

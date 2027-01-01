@@ -144,5 +144,5 @@ export function apply(ctx: ClientContext): void {
     id: 'better-gui',
     order: 19,
     label: () => t('nav'),
-  }, () => createElement(SettingsPage, {form, t, autoT, presetT, sidebarTargetsStore}))), 'dsh-better-gui: unified settings');
+  }, () => createElement(SettingsPage, {form, configForms, t, autoT, presetT, sidebarTargetsStore}))), 'dsh-better-gui: unified settings');
 }

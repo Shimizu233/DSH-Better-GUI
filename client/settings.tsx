@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { ModuleId } from '../src/config.js';
-import type { ConfigForm, SettingsPathOp } from './contracts';
+import type { ConfigForm, ConfigForms, SettingsPathOp } from './contracts';
 import { NekoHeroSection } from './modules/neko-hero';
 import { AutoReviewSettings } from './modules/auto-default';
 import { DerivedPresetsSettings } from './modules/derived-presets';
@@ -74,7 +74,7 @@ export const dictionaries = {
     'neko.description': '自定义首页标题、角标、字号与轮播文案。',
     'mode.title': '模式切换',
     'mode.description': '提供模式工具、会话内热切换，并将官方顶部模式标签替换为可切换菜单。',
-    'modePresentation.help': '这里只修改 dbg 菜单中的显示名称与显隐，不改变模式 id、工具或 Prompt。名称留空并失焦即可恢复官方名称。',
+    'modePresentation.help': '这里修改官方模式在 dbg 菜单中的显示名称与显隐；聊天模式（chatEnabled）和传统模式（legacyEnabled）直接与 DSH 官方「会话模式」设置双向同步，极简等官方默认隐藏的模式也可以在此显式开启。名称留空并失焦即可恢复官方名称。',
     'modePresentation.loading': '正在读取官方模式清单…',
     'modePresentation.failed': '官方模式清单读取失败：{message}',
     'modePresentation.retry': '重试',
@@ -137,7 +137,7 @@ export const dictionaries = {
     'neko.description': 'Customize the home title, badge, font sizes, and rotating copy.',
     'mode.title': 'Mode switching',
     'mode.description': 'Provide the mode tool and in-session switching, replacing the official header label with a switcher.',
-    'modePresentation.help': 'Only change names and visibility in the dbg menu. Preset ids, tools, and prompts stay untouched. Clear a name and leave the field to restore the official name.',
+    'modePresentation.help': 'Customize display names and visibility for official modes. Chat (chatEnabled) and Legacy (legacyEnabled) sync bidirectionally with DSH Session modes settings, and built-in hidden modes such as Minimal can be shown here. Clear a name and leave the field to restore the official name.',
     'modePresentation.loading': 'Loading the official preset roster…',
     'modePresentation.failed': 'Could not load the official preset roster: {message}',
     'modePresentation.retry': 'Retry',
@@ -249,8 +249,9 @@ function Switch(props: {
   ><span className="dbg-switch__thumb" aria-hidden="true" /></button>;
 }
 
-export function SettingsPage({form, t, autoT, presetT, sidebarTargetsStore, sidebarTargets}: {
+export function SettingsPage({form, configForms, t, autoT, presetT, sidebarTargetsStore, sidebarTargets}: {
   form: ConfigForm<BetterGuiConfig>;
+  configForms?: ConfigForms;
   t: Translate;
   autoT: Translate;
   presetT: Translate;
@@ -358,6 +359,8 @@ export function SettingsPage({form, t, autoT, presetT, sidebarTargetsStore, side
           presentation={modePresentation}
           disabled={disabled}
           commit={commit}
+          configForms={configForms}
+          betterGuiForm={form}
         /> : null}
         {module.id === 'derivedPresets' && enabled ? <DerivedPresetsSettings t={t} /> : null}
         {module.id === 'noAuth' ? <div className="dbg-fields">

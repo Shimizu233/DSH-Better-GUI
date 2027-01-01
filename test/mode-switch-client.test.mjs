@@ -264,3 +264,52 @@ test('mode switch falls back to legacy presetPtcName and yields when selectable 
   assert.equal(yieldingPanel.query('.dms-chip'), null);
   await yieldingPanel.unmount();
 });
+
+test('mode switch syncs chat with ui-agent-preset.chatEnabled and ignores stale host-managed hidden flags', async () => {
+  const listeners = new Set();
+  let chatEnabled = false;
+  const chatForm = {
+    getSnapshot: () => ({status: 'ready', writable: true, value: {chatEnabled}}),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    mutate: async () => true,
+  };
+  const host = createHost();
+  host.configForms = {get: enabledForm};
+  host.remote = {agentPresets: {list: async () => ({}), select: async () => ({})}};
+  const panel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    slot: 'conversation.session.header.actions',
+    props: {
+      useSessions: selector => selector({byId: {s1: {projectionValues: {agentPreset: 'ptc'}}}}),
+      listPresets: async () => ({
+        ok: true,
+        value: {
+          presets: [{id: 'ptc'}, {id: 'chat'}, {id: 'standard'}],
+          legacyIds: ['standard'],
+          legacyEnabled: true,
+        },
+      }),
+      selectPreset: async () => ({ok: true}),
+      sessionId: 's1',
+      t,
+      presetT,
+      presentation: {chat: {hidden: true}, standard: {hidden: true}},
+      chatForm,
+    },
+  });
+  await panel.click('.dms-chip');
+  assert.doesNotMatch(panel.window.document.body.textContent, /聊天模式/);
+  assert.match(panel.window.document.body.textContent, /传统模式/);
+
+  await panel.react.act(async () => {
+    chatEnabled = true;
+    for (const listener of listeners) listener();
+    await tick();
+  });
+  assert.match(panel.window.document.body.textContent, /聊天模式/);
+  await panel.unmount();
+});

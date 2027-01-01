@@ -36,6 +36,32 @@ function isOfficialPreset(row: any): boolean {
   return typeof row?.id === 'string' && row?.name === undefined && OFFICIAL_PRESET_IDS.has(row.id)
 }
 
+function findSettingsRow(ctx: any, ns: string): any {
+  const settings = ctx?.get?.('settings')
+  if (typeof settings?.describe !== 'function') return undefined
+  try {
+    const rows = settings.describe()
+    return Array.isArray(rows) ? rows.find((row: any) => row?.ns === ns) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function hasOfficialChatToggle(ctx: any): boolean {
+  return findSettingsRow(ctx, 'ui-agent-preset') !== undefined
+}
+
+function readOfficialChatEnabled(ctx: any): boolean | undefined {
+  const row = findSettingsRow(ctx, 'ui-agent-preset')
+  if (row === undefined) return undefined
+  return row?.value?.chatEnabled === true
+}
+
+function presetAvailability(ap: any, id: string): string | undefined {
+  const value = ap?.definitions?.get?.(id)?.config?.availability
+  return typeof value === 'string' ? value : undefined
+}
+
 function isLockedRefusal(error: any): boolean {
   if (error === null || typeof error !== 'object') return /already started/i.test(String(error))
   const code = error.code ?? error.details?.code
@@ -123,19 +149,45 @@ export function patchAgentPresets(
     })
   }
 
-  // ── 2) display-only visibility overrides (browser roster only) ───────────
+  // ── 2) display-only visibility overrides (synced with DSH 0.4.1+ native switches) ──
+  const originalOffered = ap.offered
+  if (typeof originalOffered === 'function') {
+    ap.offered = function offered(id: string) {
+      if (!isEnabled()) return originalOffered.call(this, id)
+      const def = this.definitions?.get?.(id)?.config
+      const availability = def?.availability
+      if (availability === 'legacy') return originalOffered.call(this, id)
+      if (id === 'chat' && hasOfficialChatToggle(ownerCtx)) return originalOffered.call(this, id)
+      if (availability === 'hidden' && isOfficialPreset({ id, name: def?.name })) {
+        return readPresentation()[id]?.hidden === false
+      }
+      if (availability === undefined && isOfficialPreset({ id, name: def?.name })) {
+        return originalOffered.call(this, id) && readPresentation()[id]?.hidden !== true
+      }
+      return originalOffered.call(this, id)
+    }
+  }
+
   const originalRemoteList = ap.remoteExportList
   if (typeof originalRemoteList === 'function') {
     ap.__dshModeSwitchOriginalRemoteList = originalRemoteList
     ap.remoteExportList = async function remoteExportList(...args: any[]) {
       const roster = await originalRemoteList.apply(this, args)
       if (!isEnabled()) return roster
+      if (typeof originalOffered === 'function') return roster
       if (roster === null || typeof roster !== 'object' || !Array.isArray(roster.presets)) return roster
       const presentation = readPresentation()
+      const legacyManaged = typeof roster.legacyEnabled === 'boolean'
+      const legacyIds = new Set(Array.isArray(roster.legacyIds) ? roster.legacyIds : [])
+      const chatManaged = hasOfficialChatToggle(ownerCtx)
       return {
         ...roster,
-        presets: roster.presets.filter((row: any) =>
-          !isOfficialPreset(row) || presentation[row.id]?.hidden !== true),
+        presets: roster.presets.filter((row: any) => {
+          if (!isOfficialPreset(row)) return true
+          if (legacyManaged && legacyIds.has(row.id)) return true
+          if (row.id === 'chat' && chatManaged) return true
+          return presentation[row.id]?.hidden !== true
+        }),
       }
     }
   }
@@ -143,6 +195,7 @@ export function patchAgentPresets(
   ap.__dshModeSwitchPatched = true
   ap.__dshModeSwitchRestore = () => {
     ap.select = originalSelect
+    if (typeof originalOffered === 'function') ap.offered = originalOffered
     if (typeof originalRemoteList === 'function') ap.remoteExportList = originalRemoteList
     delete ap.__dshModeSwitchPatched
     delete ap.__dshModeSwitchRestore
@@ -276,12 +329,51 @@ function isLoopback(req: any): boolean {
 }
 
 /** Read the unfiltered official roster for Settings; never includes custom prompts or definitions. */
-async function officialRoster(ap: any): Promise<any> {
+async function officialRoster(ap: any, ownerCtx?: any): Promise<any> {
   const list = ap?.__dshModeSwitchOriginalRemoteList ?? ap?.remoteExportList
   if (typeof list !== 'function') throw new Error('agentPresets roster is unavailable')
   const roster = await list.call(ap)
   if (roster === null || typeof roster !== 'object' || !Array.isArray(roster.presets)) return roster
-  return { ...roster, presets: roster.presets.filter(isOfficialPreset) }
+  const defaultIds = new Set(roster.presets.filter((row: any) => row?.isDefault === true).map((row: any) => row.id))
+  let officialRows: any[]
+  if (typeof ap.list === 'function') {
+    const all = await ap.list()
+    officialRows = (Array.isArray(all) ? all : [])
+      .filter(isOfficialPreset)
+      .map((row: any) => {
+        const availability = presetAvailability(ap, row.id)
+        return {
+          ...row,
+          ...(defaultIds.has(row.id) ? { isDefault: true } : {}),
+          ...(availability === undefined ? {} : { availability }),
+        }
+      })
+  } else {
+    const merged = new Map<string, any>()
+    for (const row of roster.presets) {
+      if (isOfficialPreset(row)) merged.set(row.id, row)
+    }
+    if (roster.unavailable && typeof roster.unavailable === 'object') {
+      for (const [key, value] of Object.entries(roster.unavailable as Record<string, any>)) {
+        if (key === 'cordis' && value?.id !== 'cordis') continue
+        if (isOfficialPreset(value) && !merged.has(value.id)) {
+          const availability = presetAvailability(ap, value.id)
+          merged.set(value.id, {
+            ...value,
+            ...(availability === undefined ? {} : { availability }),
+          })
+        }
+      }
+    }
+    officialRows = [...merged.values()]
+  }
+  return {
+    ...roster,
+    presets: officialRows,
+    legacyIds: Array.isArray(roster.legacyIds) ? roster.legacyIds : [],
+    ...(typeof roster.legacyEnabled === 'boolean' ? { legacyEnabled: roster.legacyEnabled } : {}),
+    chatManagedByHost: hasOfficialChatToggle(ownerCtx),
+  }
 }
 
 function registerRosterRoute(ctx: any, ap: any, isEnabled: () => boolean): void {
@@ -307,7 +399,7 @@ function registerRosterRoute(ctx: any, ap: any, isEnabled: () => boolean): void 
           return send(405, { ok: false, error: 'method not allowed' })
         }
         try {
-          return send(200, await officialRoster(ap))
+          return send(200, await officialRoster(ap, ctx))
         } catch (error) {
           return send(500, { ok: false, error: error instanceof Error ? error.message : String(error) })
         }
@@ -400,7 +492,15 @@ export function apply(
 
       if (action === 'list') {
         const presentation = readPresentation()
-        const hidden = available.filter((id) => presentation[id]?.hidden === true)
+        const chatEnabled = readOfficialChatEnabled(ctx)
+        const hidden = available.filter((id) => {
+          if (typeof agentPresets.offered === 'function') {
+            if (!agentPresets.offered(id)) return true
+            if (id === 'chat' && chatEnabled === false && agentPresets.defaultId !== 'chat') return true
+            return false
+          }
+          return presentation[id]?.hidden === true
+        })
         return {
           ok: true, current, available,
           message: `当前模式/current: ${current || '(unknown)'}\n可用模式/available: ${available.join(', ') || '(none)'}` +
