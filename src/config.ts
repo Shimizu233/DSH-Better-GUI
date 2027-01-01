@@ -8,7 +8,6 @@ export const MODULE_IDS = [
   'noAuth',
   'derivedPresets',
   'sidebarRowHider',
-  'workspaceOpenDir',
 ] as const;
 
 export type ModuleId = typeof MODULE_IDS[number];
@@ -76,7 +75,6 @@ export const Config = z.object({
     noAuth: noAuthModuleSwitch,
     derivedPresets: moduleSwitch,
     sidebarRowHider: sidebarModuleSwitch,
-    workspaceOpenDir: moduleSwitch,
   }).default({}),
 });
 

@@ -27,7 +27,7 @@
  */
 
 import { writeFileSync } from 'node:fs'
-import { installReviewerModelOverride } from './review.js'
+import { installReviewerPromptOverride } from './review.js'
 import { readAutoDefaultPreset } from './config.js'
 
 export { Config } from './config.js'
@@ -333,10 +333,10 @@ export function apply(ctx: any, config: any, isEnabled: () => boolean = () => tr
     permissionCtx.inject(['llm'], (llmCtx: any) => {
       const llm = llmCtx.llm ?? llmCtx.get?.('llm')
       if (llm === undefined || llm === null) {
-        llmCtx.logger?.warn?.('auto-default: 拿不到 llm 服务，评审模型覆盖未安装')
+        llmCtx.logger?.warn?.('auto-default: 拿不到 llm 服务，评审 Prompt 覆盖未安装')
         return
       }
-      installReviewerModelOverride(llmCtx, llm, config, isEnabled)
+      installReviewerPromptOverride(llmCtx, llm, config, isEnabled)
     })
     maybeWriteProbe(ctx)
   })

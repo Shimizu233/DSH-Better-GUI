@@ -40,6 +40,9 @@ test('settings edit only local official presentation, including hidden rows', as
   const form = createForm();
   const host = createHost({
     fetch: async url => {
+      if (url === '/dsh-better-gui/sidebar-targets') {
+        return {ok: true, json: async () => ({targets: {agentsAnywhere: false, remote: false, guizangDesign: false, forgeReview: false, toolkitDock: false}})};
+      }
       assert.equal(url, '/dsh-better-gui/mode-roster');
       return {
         ok: true,
@@ -49,12 +52,13 @@ test('settings edit only local official presentation, including hidden rows', as
   });
   host.configForms = {get: () => form};
   const presetNames = {
-    presetStandardName: '标准模式',
+    presetStandardName: '传统模式',
     presetCordisName: '创造模式',
     presetChatName: '聊天模式',
     presetMinimalName: '极简模式',
-    presetPtcName: 'PTC 模式',
+    presetAgentName: '智能体模式',
   };
+  host.locale.register('settings.agentPreset', {en: presetNames, zh: presetNames});
   const panel = await mountClient({
     file: 'dist/client.js',
     host,
@@ -70,6 +74,7 @@ test('settings edit only local official presentation, including hidden rows', as
 
   const hiddenRow = panel.query('[data-dbg-mode-row="chat"]');
   assert.ok(hiddenRow, 'hidden official presets remain editable in Settings');
+  assert.match(panel.query('[data-dbg-mode-row="ptc"]').textContent, /智能体模式/);
   assert.equal(panel.attributes('[data-dbg-mode-visible="chat"]').checked, undefined);
   assert.equal(panel.query('[data-dbg-mode-name="standard"]').value, '标准模式测试名');
 

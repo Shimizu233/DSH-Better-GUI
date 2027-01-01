@@ -3,11 +3,6 @@ import { OFFICIAL_REVIEW_POLICY } from './review-policy.js'
 
 /** Reviewer settings are live-updatable without remounting the Host plugin. */
 export const reviewerSchema = z.object({
-  modelEnabled: z.boolean().default(false).description('Override the Auto review provider and model.'),
-  provider: z.string().default('').description('Provider id used when the reviewer model override is enabled.'),
-  model: z.string().default('').description('Model id used when the reviewer model override is enabled.'),
-  effortEnabled: z.boolean().default(false).description('Override the Auto review reasoning effort.'),
-  reasoningEffort: z.string().default('').description('Reasoning effort id used when the reviewer effort override is enabled.'),
   promptEnabled: z.boolean().default(false).description('Override the Auto review system prompt.'),
   prompt: z.string().default(OFFICIAL_REVIEW_POLICY).description('System prompt used when the reviewer prompt override is enabled.'),
 }).default({}).volatile()
@@ -22,11 +17,6 @@ export const Config = z.object({
 })
 
 export const REVIEW_DEFAULTS = Object.freeze({
-  modelEnabled: false,
-  provider: '',
-  model: '',
-  effortEnabled: false,
-  reasoningEffort: '',
   promptEnabled: false,
   prompt: OFFICIAL_REVIEW_POLICY,
 })

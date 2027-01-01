@@ -32,10 +32,14 @@
 			toolkitDock: boolean;
 		}
 
+		export type SidebarAvailability = Record<keyof SidebarVisibility, boolean>;
+
 		export interface ExternalSidebarRule {
 			key: string;
 			selector: string;
 		}
+
+		export const SIDEBAR_TARGETS_ROUTE = "/dsh-better-gui/sidebar-targets";
 
 		export const DEFAULT_SIDEBAR_VISIBILITY: SidebarVisibility = {
 			agentsAnywhere: true,
@@ -43,6 +47,22 @@
 			guizangDesign: true,
 			forgeReview: true,
 			toolkitDock: true,
+		};
+
+		export const ALL_SIDEBAR_TARGETS_AVAILABLE: SidebarAvailability = {
+			agentsAnywhere: true,
+			remote: true,
+			guizangDesign: true,
+			forgeReview: true,
+			toolkitDock: true,
+		};
+
+		export const NO_SIDEBAR_TARGETS_AVAILABLE: SidebarAvailability = {
+			agentsAnywhere: false,
+			remote: false,
+			guizangDesign: false,
+			forgeReview: false,
+			toolkitDock: false,
 		};
 
 		// ─────────────────────────────────────────────────────────────────────────
@@ -193,9 +213,56 @@
 			};
 		}
 
-		function subscribeExternalRules(listener: () => void): () => void {
+		export function getExternalSidebarRuleCount(): number {
+			return externalRules.size;
+		}
+
+		export function subscribeExternalRules(listener: () => void): () => void {
 			externalListeners.add(listener);
 			return () => { externalListeners.delete(listener); };
+		}
+
+		/** Best-effort DOM fallback when the Host target endpoint is unavailable. */
+		export function detectDomSidebarTargets(): SidebarAvailability {
+			if (typeof document === "undefined") return { ...NO_SIDEBAR_TARGETS_AVAILABLE };
+			const found: SidebarAvailability = { ...NO_SIDEBAR_TARGETS_AVAILABLE };
+			for (const row of SIDEBAR_ROWS) {
+				const key = visibilityKey(row);
+				if (key === undefined) continue;
+				if (typeof row.hideSelector === "string" && row.hideSelector !== "") {
+					found[key] = document.querySelector(row.hideSelector) !== null;
+				} else {
+					found[key] = rowButton(row) !== null;
+				}
+			}
+			found.toolkitDock = HIDDEN_SELECTORS.some(region =>
+				typeof region.selector === "string" &&
+				region.selector !== "" &&
+				document.querySelector(region.selector) !== null,
+			);
+			return found;
+		}
+
+		/** Ask the Host which target plugins are installed; fall back silently to DOM inspection. */
+		export async function fetchSidebarTargets(fetchFn?: typeof fetch): Promise<SidebarAvailability> {
+			const fn = fetchFn ?? (typeof fetch === "function" ? fetch : undefined);
+			if (fn === undefined) return detectDomSidebarTargets();
+			try {
+				const res = await fn(SIDEBAR_TARGETS_ROUTE, { cache: "no-store" });
+				if (!res.ok) return detectDomSidebarTargets();
+				const payload = await res.json();
+				const targets = payload?.targets;
+				if (targets === null || typeof targets !== "object") return detectDomSidebarTargets();
+				return {
+					agentsAnywhere: targets.agentsAnywhere === true,
+					remote: targets.remote === true,
+					guizangDesign: targets.guizangDesign === true,
+					forgeReview: targets.forgeReview === true,
+					toolkitDock: targets.toolkitDock === true,
+				};
+			} catch {
+				return detectDomSidebarTargets();
+			}
 		}
 
 		/** Quote a value as a CSS attribute-selector string literal. */
@@ -386,28 +453,34 @@
 		}
 
 		/**
-		 * Reopen the original controls for currently hidden rows.
+		 * Reopen the original controls for currently hidden rows that are present on the host.
 		 */
-		export function SidebarShortcuts(props: {visibility: SidebarVisibility}) {
+		export function SidebarShortcuts(props: {
+			visibility: SidebarVisibility;
+			available?: SidebarAvailability;
+		}) {
+			const available = props.available ?? ALL_SIDEBAR_TARGETS_AVAILABLE;
 			const rows = SIDEBAR_ROWS.filter(row => {
 				const key = visibilityKey(row);
-				return row.settings !== undefined && key !== undefined && props.visibility[key];
+				return row.settings !== undefined && key !== undefined && available[key] && props.visibility[key];
 			}) as RowWithSettings[];
+			if (rows.length === 0) return null;
 			return h(RowsSection, { rows });
 		}
 
 		/** Mount only the stylesheet; the shared dbg page owns every Settings control. */
 		export function mountSidebar(
 			visibility: SidebarVisibility = DEFAULT_SIDEBAR_VISIBILITY,
+			available: SidebarAvailability = ALL_SIDEBAR_TARGETS_AVAILABLE,
 		): () => void {
 			if (typeof document === "undefined") return () => {};
 
 			const render = () => {
 				const rows = SIDEBAR_ROWS.filter(row => {
 					const key = visibilityKey(row);
-					return key !== undefined && visibility[key];
+					return key !== undefined && available[key] && visibility[key];
 				});
-				const regions = visibility.toolkitDock ? HIDDEN_SELECTORS : [];
+				const regions = available.toolkitDock && visibility.toolkitDock ? HIDDEN_SELECTORS : [];
 				const css = buildSidebarCss(rows, regions);
 				let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
 				if (css === "") {
@@ -433,6 +506,7 @@
 		export function apply(
 			ctx: EffectContext,
 			visibility: SidebarVisibility = DEFAULT_SIDEBAR_VISIBILITY,
+			available: SidebarAvailability = ALL_SIDEBAR_TARGETS_AVAILABLE,
 		): void {
-			ctx.effect(() => mountSidebar(visibility), "dsh-better-gui: sidebar row visibility");
+			ctx.effect(() => mountSidebar(visibility, available), "dsh-better-gui: sidebar row visibility");
 		}

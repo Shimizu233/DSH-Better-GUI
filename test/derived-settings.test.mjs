@@ -38,7 +38,10 @@ async function edit(panel, selector, value, event = 'input') {
 test('custom preset editor adds, edits, saves, and deletes through the Host API', async () => {
   let presets = [{id: 'one', name: 'One', prompt: 'FIRST', mode: 'replace', order: 20}];
   const writes = [];
-  const fetch = async (_url, options = {}) => {
+  const fetch = async (url, options = {}) => {
+    if (url === '/dsh-better-gui/sidebar-targets') {
+      return {ok: true, status: 200, async json() { return {targets: {agentsAnywhere: false, remote: false, guizangDesign: false, forgeReview: false, toolkitDock: false}}; }};
+    }
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
       writes.push(body);

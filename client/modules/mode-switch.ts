@@ -71,22 +71,50 @@
         loading: `Loading modes…`,
       },
     }
-    export const OFFICIAL_COPY_KEYS: Record<string, {name: string; description: string}> = {
+    export interface OfficialCopyEntry {
+      name: string
+      description: string
+      fallbackName?: string
+      fallbackDescription?: string
+    }
+    export const OFFICIAL_COPY_KEYS: Record<string, OfficialCopyEntry> = {
       standard: {name: `presetStandardName`, description: `presetStandardDescription`},
       cordis: {name: `presetCordisName`, description: `presetCordisDescription`},
       chat: {name: `presetChatName`, description: `presetChatDescription`},
-      ptc: {name: `presetPtcName`, description: `presetPtcDescription`},
+      ptc: {
+        name: `presetAgentName`,
+        description: `presetAgentDescription`,
+        fallbackName: `presetPtcName`,
+        fallbackDescription: `presetPtcDescription`,
+      },
       minimal: {name: `presetMinimalName`, description: `presetMinimalDescription`},
     }
     type ModeTranslate = (key: string) => string
     type Presentation = Record<string, {name?: string; hidden?: boolean}>
+    /** Resolve an official copy key, falling back across DSH releases (e.g. presetAgentName -> presetPtcName). */
+    export function translateOfficialCopy(
+      presetT: ModeTranslate,
+      primaryKey: string | undefined,
+      fallbackKey: string | undefined,
+      fallbackValue: string,
+    ): string {
+      if (primaryKey !== undefined) {
+        const value = presetT(primaryKey)
+        if (typeof value === `string` && value !== `` && value !== primaryKey) return value
+      }
+      if (fallbackKey !== undefined) {
+        const value = presetT(fallbackKey)
+        if (typeof value === `string` && value !== `` && value !== fallbackKey) return value
+      }
+      return fallbackValue
+    }
     const isOfficialPreset = (row: any) =>
       typeof row?.id === `string` && row?.name === undefined && Object.hasOwn(OFFICIAL_COPY_KEYS, row.id)
     const officialName = (id: string, presetT: ModeTranslate, presentation: Presentation) => {
       const override = presentation[id]?.name?.trim()
       if (override) return override.slice(0, 80)
-      const key = OFFICIAL_COPY_KEYS[id]?.name
-      return key !== undefined ? presetT(key) : id
+      const entry = OFFICIAL_COPY_KEYS[id]
+      return translateOfficialCopy(presetT, entry?.name, entry?.fallbackName, id)
     }
     const displayName = (row: any, presetT: ModeTranslate, presentation: Presentation) => {
       if (isOfficialPreset(row)) return officialName(row.id, presetT, presentation)
@@ -96,12 +124,14 @@
     const displayDesc = (row: any, presetT: ModeTranslate) => {
       const own = row?.description
       if (typeof own === `string` && own !== ``) return own
-      const key = OFFICIAL_COPY_KEYS[row?.id]?.description
-      return key !== undefined ? presetT(key) : ``
+      const entry = OFFICIAL_COPY_KEYS[row?.id]
+      return translateOfficialCopy(presetT, entry?.description, entry?.fallbackDescription, ``)
     }
     const presetIdOf = (session: any) => {
-      const value = session?.projectionValues?.agentPreset
-      return typeof value === `string` ? value : undefined
+      const values = session?.projectionValues
+      if (typeof values?.agentPreset !== `string`) return undefined
+      if (values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true) return undefined
+      return values.agentPreset
     }
     const isObject = (value: any) => value !== null && typeof value === `object`
 

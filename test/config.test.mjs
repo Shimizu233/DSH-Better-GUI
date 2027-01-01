@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { MODULE_IDS, readModuleEnabled, readSidebarVisibility, readNoAuthConfig, readModePresentation } = await import('../dist/config.js');
+const { Config, MODULE_IDS, readModuleEnabled, readSidebarVisibility, readNoAuthConfig, readModePresentation } = await import('../dist/config.js');
 
-test('all modules are disabled by default', () => {
+test('six modules are registered and disabled by default', () => {
+  assert.equal(MODULE_IDS.length, 6);
+  assert.equal(MODULE_IDS.includes('workspaceOpenDir'), false);
   for (const id of MODULE_IDS) assert.equal(readModuleEnabled({}, id), false);
 });
 
@@ -22,7 +24,21 @@ test('volatile module containers are readable', () => {
     },
   };
   assert.equal(readModuleEnabled(config, 'sidebarRowHider'), true);
-  assert.equal(readModuleEnabled(config, 'workspaceOpenDir'), false);
+  assert.equal(readModuleEnabled(config, 'derivedPresets'), false);
+});
+
+test('legacy auto-review fields do not fail Config validation', () => {
+  const result = Config['~standard'].validate({
+    review: {
+      modelEnabled: true,
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      effortEnabled: true,
+      reasoningEffort: 'high',
+      promptEnabled: false,
+    },
+  });
+  assert.equal(result.issues, undefined);
 });
 
 test('sidebar rows retain their legacy visibility defaults', () => {

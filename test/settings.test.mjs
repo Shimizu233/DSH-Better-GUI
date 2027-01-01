@@ -2,6 +2,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHost, mountClient } from 'dsh-plugin-toolkit/testkit';
 
+const ALL_TARGETS = {
+  agentsAnywhere: true,
+  remote: true,
+  guizangDesign: true,
+  forgeReview: true,
+  toolkitDock: true,
+};
+const PARTIAL_TARGETS = {
+  agentsAnywhere: false,
+  remote: true,
+  guizangDesign: false,
+  forgeReview: true,
+  toolkitDock: true,
+};
+const NO_TARGETS = {
+  agentsAnywhere: false,
+  remote: false,
+  guizangDesign: false,
+  forgeReview: false,
+  toolkitDock: false,
+};
+
 function createForm() {
   const listeners = new Set();
   const writes = [];
@@ -46,18 +68,32 @@ function createForm() {
   return form;
 }
 
-test('dbg mounts one unified settings section with seven modules', async () => {
-  const form = createForm();
-  const host = createHost();
+function hostWithTargets(targets, form) {
+  const host = createHost({
+    fetch: async url => {
+      if (url === '/dsh-better-gui/sidebar-targets') {
+        return { ok: true, status: 200, async json() { return { targets }; } };
+      }
+      return { ok: true, status: 200, async json() { return { presets: [], error: null }; } };
+    },
+  });
   host.configForms = { get: () => form };
+  return host;
+}
+
+test('dbg mounts six modules when all sidebar targets are installed', async () => {
+  const form = createForm();
+  const host = hostWithTargets(ALL_TARGETS, form);
   const panel = await mountClient({
     file: 'dist/client.js',
     host,
     slot: 'settings.section',
   });
+  await panel.react.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
 
   assert.equal(host.slot('settings.section').definition.id, 'better-gui');
-  assert.equal(panel.queryAll('[data-dbg-module]').length, 7);
+  assert.equal(panel.queryAll('[data-dbg-module]').length, 6);
+  assert.equal(panel.queryAll('[data-dbg-sidebar-row]').length, 5);
   assert.match(panel.text(), /Sidebar row visibility/);
   assert.doesNotMatch(panel.text(), /Not migrated/);
   assert.match(panel.text(), /角标文案/);
@@ -94,5 +130,46 @@ test('dbg mounts one unified settings section with seven modules', async () => {
     value: true,
   });
 
+  await panel.unmount();
+});
+
+test('sidebar module shows only installed plugin checkboxes and rules', async () => {
+  const form = createForm();
+  const host = hostWithTargets(PARTIAL_TARGETS, form);
+  const panel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    slot: 'settings.section',
+  });
+  await panel.react.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+
+  assert.equal(panel.queryAll('[data-dbg-module]').length, 6);
+  assert.equal(panel.queryAll('[data-dbg-sidebar-row]').length, 3);
+  assert.equal(panel.query('[data-dbg-sidebar-row="agentsAnywhere"]'), null);
+  assert.equal(panel.query('[data-dbg-sidebar-row="guizangDesign"]'), null);
+  assert.ok(panel.query('[data-dbg-sidebar-row="remote"]'));
+  assert.ok(panel.query('[data-dbg-sidebar-row="forgeReview"]'));
+  assert.ok(panel.query('[data-dbg-sidebar-row="toolkitDock"]'));
+  const css = document.getElementById('dsh-better-gui-sidebar')?.textContent ?? '';
+  assert.doesNotMatch(css, /远程控制/);
+  assert.doesNotMatch(css, /歸藏设计/);
+  assert.match(css, /dshRemoteSidebarEntry/);
+  assert.match(css, /tk-dock/);
+  await panel.unmount();
+});
+
+test('sidebar module hides entirely when no target plugins are installed', async () => {
+  const form = createForm();
+  const host = hostWithTargets(NO_TARGETS, form);
+  const panel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    slot: 'settings.section',
+  });
+  await panel.react.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+
+  assert.equal(panel.queryAll('[data-dbg-module]').length, 5);
+  assert.equal(panel.query('[data-dbg-module="sidebarRowHider"]'), null);
+  assert.equal(document.getElementById('dsh-better-gui-sidebar'), null);
   await panel.unmount();
 });

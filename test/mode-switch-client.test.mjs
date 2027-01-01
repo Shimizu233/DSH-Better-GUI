@@ -17,10 +17,10 @@ const copy = {
 };
 const t = key => copy[key] ?? key;
 const presetCopy = {
-  presetStandardName: '标准模式',
+  presetStandardName: '传统模式',
   presetCordisName: '创造模式',
   presetChatName: '聊天模式',
-  presetPtcName: 'PTC 模式',
+  presetAgentName: '智能体模式',
   presetMinimalName: '极简模式',
 };
 const presetT = key => presetCopy[key] ?? key;
@@ -140,7 +140,7 @@ test('official label shadowing supports keyboard selection, visible failures and
   assert.equal(panel.attributes('.dms-chip')['aria-expanded'], 'true');
   assert.equal(panel.window.document.querySelector('[role="menu"]').getAttribute('aria-label'), '本会话模式');
   assert.doesNotMatch(panel.window.document.body.textContent, /聊天模式/);
-  assert.match(panel.window.document.body.textContent, /PTC 模式/);
+  assert.match(panel.window.document.body.textContent, /智能体模式/);
   assert.match(panel.window.document.body.textContent, /极简模式/);
   assert.match(panel.window.document.body.textContent, /anonymous-custom/);
   assert.doesNotMatch(panel.window.document.body.textContent, /不应覆盖自定义/);
@@ -215,9 +215,52 @@ test('empty presentation keeps official names and the full roster', async () => 
       presentation: {},
     },
   });
-  assert.match(panel.text(), /标准模式/);
+  assert.match(panel.text(), /传统模式/);
   assert.doesNotMatch(panel.text(), /标准模式测试名/);
   await panel.click('.dms-chip');
   assert.match(panel.window.document.body.textContent, /极简模式/);
   await panel.unmount();
+});
+
+test('mode switch falls back to legacy presetPtcName and yields when selectable on started session', async () => {
+  const host = createHost();
+  host.configForms = {get: enabledForm};
+  host.remote = {agentPresets: {list: async () => ({}), select: async () => ({})}};
+  const legacyPanel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    slot: 'conversation.session.header.actions',
+    props: {
+      useSessions: selector => selector({byId: {s1: {projectionValues: {agentPreset: 'ptc'}}}}),
+      listPresets: async () => ({ok: true, value: {presets: [{id: 'ptc'}]}}),
+      selectPreset: async () => ({ok: true}),
+      sessionId: 's1',
+      t,
+      presetT: key => ({presetPtcName: 'PTC 模式'}[key] ?? key),
+      presentation: {},
+    },
+  });
+  assert.match(legacyPanel.text(), /PTC 模式/);
+  await legacyPanel.unmount();
+
+  const yieldingPanel = await mountClient({
+    file: 'dist/client.js',
+    host,
+    slot: 'conversation.session.header.actions',
+    props: {
+      useSessions: selector => selector({byId: {s1: {projectionValues: {
+        agentPreset: 'ptc',
+        sessionListMetadata: {blank: false},
+        agentPresetSelectable: true,
+      }}}}),
+      listPresets: async () => ({ok: true, value: {presets: [{id: 'ptc'}]}}),
+      selectPreset: async () => ({ok: true}),
+      sessionId: 's1',
+      t,
+      presetT,
+      presentation: {},
+    },
+  });
+  assert.equal(yieldingPanel.query('.dms-chip'), null);
+  await yieldingPanel.unmount();
 });

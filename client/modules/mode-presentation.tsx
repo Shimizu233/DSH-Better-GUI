@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { SettingsPathOp } from '../contracts';
 import type { Translate } from '../settings';
-import { OFFICIAL_COPY_KEYS } from './mode-switch';
+import { OFFICIAL_COPY_KEYS, translateOfficialCopy } from './mode-switch';
 
 const ROSTER_ROUTE = '/dsh-better-gui/mode-roster';
 
@@ -28,8 +28,8 @@ interface ModePresentationSettingsProps {
 }
 
 function officialName(id: string, presetT: Translate): string {
-  const key = OFFICIAL_COPY_KEYS[id]?.name;
-  return key === undefined ? id : presetT(key);
+  const entry = OFFICIAL_COPY_KEYS[id];
+  return translateOfficialCopy(presetT, entry?.name, entry?.fallbackName, id);
 }
 
 /** Edit display-only preferences while preserving every preset's actual composition. */

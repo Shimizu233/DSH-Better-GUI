@@ -11,7 +11,7 @@ export const name = 'derived-presets'
 export const ROUTE = '/dsh-better-gui/presets'
 
 const require = createRequire(import.meta.url)
-const standardPatchPath = require.resolve('@deepseek-ai/dsh-web-app/presets/standard.patch.yml')
+const ptcPatchPath = require.resolve('@deepseek-ai/dsh-web-app/presets/ptc.patch.yml')
 const MAX_BODY_BYTES = 1024 * 1024
 
 export type PromptMode = 'replace' | 'append'
@@ -49,20 +49,22 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Read the shipped standard declaration with DSH's own !!js-aware patch parser. */
-export function readStandardConfig(): any {
-  const patches = loadOverlayPatches('dsh-better-gui', standardPatchPath)
+/** Read the shipped ptc (Agent Mode) declaration with DSH's own !!js-aware patch parser. */
+export function readPtcConfig(): any {
+  const patches = loadOverlayPatches('dsh-better-gui', ptcPatchPath)
   for (const patch of patches) {
     for (const row of patch.insert ?? []) {
-      if (row.id === 'preset-standard') return row.config
+      if (row.id === 'preset-ptc') return row.config
     }
   }
-  throw new Error(`dsh-better-gui: preset-standard not found in ${standardPatchPath}`)
+  throw new Error(`dsh-better-gui: preset-ptc not found in ${ptcPatchPath}`)
 }
 
+export { readPtcConfig as readBasePresetConfig }
+
 function derivePlugins(transformPersona: (entry: PluginRow) => PluginRow): {base: any; plugins: PluginRow[]} {
-  const base = readStandardConfig()
-  if (!Array.isArray(base.plugins)) throw new Error('standard preset has no plugins array')
+  const base = readPtcConfig()
+  if (!Array.isArray(base.plugins)) throw new Error('ptc preset has no plugins array')
   const plugins = structuredClone(base.plugins).map((entry: PluginRow) => {
     if (entry.id !== 'persona') return entry
     return transformPersona(entry)
@@ -70,7 +72,7 @@ function derivePlugins(transformPersona: (entry: PluginRow) => PluginRow): {base
   return { base, plugins }
 }
 
-/** Clone the complete standard declaration and alter only the persona prompt. */
+/** Clone the complete ptc (Agent Mode) declaration and alter only the persona prompt. */
 export function buildCustomDefinition(spec: CustomPreset) {
   const { base, plugins } = derivePlugins((entry) => {
     const config = { ...entry.config }
@@ -81,13 +83,101 @@ export function buildCustomDefinition(spec: CustomPreset) {
     }
     return { ...entry, config }
   })
+  const { availability: _ignored, ...restBase } = base
   return {
-    ...base,
+    ...restBase,
     id: spec.id,
     name: spec.name,
-    description: spec.description ?? '自定义 Prompt 预设；工具与配置跟随上游 standard。',
+    description: spec.description ?? '自定义 Prompt 预设；工具与配置跟随上游 ptc（智能体模式）。',
     order: spec.order ?? 20,
     plugins,
+  }
+}
+
+/** Merge managed preset ids into dsh-unrestricted extraPresets without losing user-managed entries. */
+export function mergeUnrestrictedExtraPresets(
+  existing: readonly string[],
+  previousManaged: readonly string[],
+  nextManaged: readonly string[],
+): string[] {
+  const removed = new Set(previousManaged)
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of existing) {
+    if (typeof raw !== 'string') continue
+    const id = raw.trim()
+    if (id === '' || removed.has(id) || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  for (const raw of nextManaged) {
+    if (typeof raw !== 'string') continue
+    const id = raw.trim()
+    if (id === '' || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
+function findUnrestrictedSettingsRow(ctx: any, settings: any): any {
+  const rows = settings.describe()
+  if (!Array.isArray(rows)) return undefined
+  const direct = rows.find((row: any) => row?.ns === 'unrestricted')
+  if (direct !== undefined) return direct
+  const loader = ctx.get?.('loader')
+  const entries = typeof loader?.entries === 'function' ? [...loader.entries()] : []
+  const entry = entries.find((item: any) => item?.options?.name === 'dsh-unrestricted' && typeof item?.options?.id === 'string')
+  if (entry === undefined) return undefined
+  return rows.find((row: any) => row?.ns === entry.options.id)
+}
+
+/**
+ * Synchronize active derived preset IDs into dsh-unrestricted's extraPresets setting when installed.
+ * Never throws or blocks preset registration.
+ */
+export async function syncUnrestrictedExtraPresets(
+  ctx: any,
+  previousManaged: readonly string[],
+  nextManaged: readonly string[],
+  logger?: Logger,
+): Promise<boolean> {
+  try {
+    const settings = ctx?.get?.('settings')
+    if (settings === undefined || typeof settings.describe !== 'function' || typeof settings.mutate !== 'function') {
+      return false
+    }
+    let row = findUnrestrictedSettingsRow(ctx, settings)
+    if (row === undefined) {
+      const loader = ctx?.get?.('loader')
+      if (typeof loader?.await === 'function') {
+        await loader.await()
+        row = findUnrestrictedSettingsRow(ctx, settings)
+      }
+    }
+    if (row === undefined) return false
+
+    const applyOnce = async (target: any): Promise<boolean> => {
+      const existing = Array.isArray(target?.value?.extraPresets)
+        ? target.value.extraPresets.filter((item: unknown): item is string => typeof item === 'string')
+        : []
+      const merged = mergeUnrestrictedExtraPresets(existing, previousManaged, nextManaged)
+      if (JSON.stringify(merged) === JSON.stringify(existing)) return false
+      await settings.mutate(target.ns, [{ op: 'set', path: ['extraPresets'], value: merged }], target.revision)
+      return true
+    }
+
+    try {
+      return await applyOnce(row)
+    } catch (error: any) {
+      if (error?.code !== 'SETTINGS_CONFLICT') throw error
+      const refreshed = findUnrestrictedSettingsRow(ctx, settings)
+      if (refreshed === undefined) return false
+      return await applyOnce(refreshed)
+    }
+  } catch (error) {
+    logger?.warn?.(`[dsh-better-gui] dsh-unrestricted extraPresets sync skipped: ${errorMessage(error)}`)
+    return false
   }
 }
 
@@ -218,20 +308,33 @@ export function apply(ctx: any, options: DerivedPresetOptions = {}): void {
     const service = child.agentPresets ?? child.get?.('agentPresets')
     const webServer = child.webServer ?? child.get?.('webServer')
     if (!service || !webServer) return
-    const registry = new DerivedPresetRegistry(service, child.logger ?? ctx.logger)
+    const logger = child.logger ?? ctx.logger
+    const registry = new DerivedPresetRegistry(service, logger)
     let lastEnabled: boolean | undefined
     let lastError: string | null = null
+    let lastManagedIds: string[] = []
+    let unrestrictedSyncQueue: Promise<void> = Promise.resolve()
+
+    const scheduleUnrestrictedSync = (nextIds: string[]): void => {
+      const previousIds = lastManagedIds
+      lastManagedIds = [...nextIds]
+      unrestrictedSyncQueue = unrestrictedSyncQueue.then(async () => {
+        await syncUnrestrictedExtraPresets(ctx, previousIds, nextIds, logger)
+      }).catch(() => undefined)
+    }
 
     const syncFromDisk = async (force = false): Promise<void> => {
       const enabled = isEnabled()
       if (!force && lastEnabled === enabled) return
       lastEnabled = enabled
       try {
-        await registry.sync(enabled ? store.read() : [])
+        const next = enabled ? store.read() : []
+        await registry.sync(next)
         lastError = null
+        scheduleUnrestrictedSync(registry.activeIds)
       } catch (error) {
         lastError = errorMessage(error)
-        ;(child.logger ?? ctx.logger)?.warn?.(`[dsh-better-gui] custom preset sync failed: ${lastError}`)
+        logger?.warn?.(`[dsh-better-gui] custom preset sync failed: ${lastError}`)
       }
     }
 
@@ -264,6 +367,7 @@ export function apply(ctx: any, options: DerivedPresetOptions = {}): void {
           throw error
         }
         lastError = null
+        scheduleUnrestrictedSync(registry.activeIds)
         return sendJson(res, 200, {presets: next, error: null})
       } catch (error) {
         lastError = errorMessage(error)

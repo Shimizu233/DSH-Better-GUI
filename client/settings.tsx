@@ -6,10 +6,21 @@ import { AutoReviewSettings } from './modules/auto-default';
 import { DerivedPresetsSettings } from './modules/derived-presets';
 import { ModePresentationSettings, type ModePresentationMap } from './modules/mode-presentation';
 import {
+  ALL_SIDEBAR_TARGETS_AVAILABLE,
   DEFAULT_SIDEBAR_VISIBILITY,
+  getExternalSidebarRuleCount,
   SidebarShortcuts,
+  subscribeExternalRules,
+  type SidebarAvailability,
   type SidebarVisibility,
 } from './modules/sidebar-row-hider';
+
+export interface SidebarTargetsStore {
+  getSnapshot(): SidebarAvailability;
+  subscribe(listener: () => void): () => void;
+  refresh(): Promise<void>;
+  dispose(): void;
+}
 
 interface ModuleSwitch {
   enabled: boolean;
@@ -58,7 +69,7 @@ export const dictionaries = {
     'sidebar.toolkitDock': '输入区下方的插件体检停靠栏',
     'sidebar.external': '其他插件可通过 dbg Client 的 registerSidebarRule({ key, selector }) 注册额外规则。',
     'auto.title': '自动审查',
-    'auto.description': '新会话默认 Auto review，并独立覆盖评审模型、思考强度与 Prompt。',
+    'auto.description': '新会话默认 Auto review，并仅覆写评审系统 Prompt（模型与思考强度由 DSH 官方设置管理）。',
     'neko.title': '首页标题与角标',
     'neko.description': '自定义首页标题、角标、字号与轮播文案。',
     'mode.title': '模式切换',
@@ -81,7 +92,7 @@ export const dictionaries = {
     'noAuth.all': '所有方法（包括写操作）',
     'noAuth.warning': '关闭模块后，官方令牌与来源围栏立即恢复。现有页面可能需要重新认证。',
     'derived.title': '自定义预设',
-    'derived.description': '只替换 Prompt，其余能力动态追随上游标准模式。',
+    'derived.description': '只替换 Prompt，其余能力动态追随上游 ptc（智能体模式）。',
     'derived.help': '替换模式使用你的完整人格前缀；追加模式保留官方前缀并追加你的文本。保存后立即更新模式列表，新会话使用新版本；已有会话可重新切换模式来接续。预设只保存在本机，不进入插件仓库。',
     'derived.loading': '正在读取本机预设…',
     'derived.empty': '还没有自定义预设。先添加一条，再填写 ID、名称与 Prompt。',
@@ -100,8 +111,6 @@ export const dictionaries = {
     'derived.reload': '重新读取',
     'derived.customName': '自定义模式',
     'derived.invalid': '请检查：ID 仅含小写字母、数字和连字符；ID 不可重复，名称和 Prompt 不能为空。',
-    'workspace.title': '工作区打开目录',
-    'workspace.description': '把工作区悬浮卡的复制行为改为打开目录，并支持窗口置前。',
   },
   en: {
     nav: 'Better GUI',
@@ -123,7 +132,7 @@ export const dictionaries = {
     'sidebar.toolkitDock': 'Plugin toolkit dock below the composer',
     'sidebar.external': 'Other plugins can call registerSidebarRule({ key, selector }) from the dbg Client module.',
     'auto.title': 'Auto review',
-    'auto.description': 'Default new sessions to Auto review and override the reviewer model, effort, and prompt independently.',
+    'auto.description': 'Default new sessions to Auto review and override only the reviewer system prompt (model and effort are managed by DSH).',
     'neko.title': 'Home title and badge',
     'neko.description': 'Customize the home title, badge, font sizes, and rotating copy.',
     'mode.title': 'Mode switching',
@@ -146,7 +155,7 @@ export const dictionaries = {
     'noAuth.all': 'All methods, including writes',
     'noAuth.warning': 'Disabling this module restores the official token and source-fence behavior. Open pages may need to authenticate again.',
     'derived.title': 'Custom presets',
-    'derived.description': 'Replace only the prompt while tracking the upstream Standard mode tools and settings.',
+    'derived.description': 'Replace only the prompt while tracking the upstream ptc (Agent Mode) tools and settings.',
     'derived.help': 'Replace uses your complete persona prefix; Append keeps the official prefix and adds your text. Saving updates the roster immediately. New sessions use the new revision; an existing session can reselect its mode. Presets stay on this machine and never enter the package repository.',
     'derived.loading': 'Loading local presets…',
     'derived.empty': 'No custom presets yet. Add one, then provide its ID, name, and prompt.',
@@ -165,14 +174,11 @@ export const dictionaries = {
     'derived.reload': 'Reload',
     'derived.customName': 'Custom mode',
     'derived.invalid': 'Check the entries: IDs contain only lowercase letters, digits, and hyphens; IDs must be unique, and names and prompts cannot be empty.',
-    'workspace.title': 'Open workspace directory',
-    'workspace.description': 'Open a workspace directory from its hover card and bring the window to the foreground.',
   },
 };
 
 const MODULES: {id: ModuleId; title: string; description: string; ready: boolean}[] = [
   { id: 'sidebarRowHider', title: 'sidebar.title', description: 'sidebar.description', ready: true },
-  { id: 'workspaceOpenDir', title: 'workspace.title', description: 'workspace.description', ready: true },
   { id: 'nekoHero', title: 'neko.title', description: 'neko.description', ready: true },
   { id: 'autoDefault', title: 'auto.title', description: 'auto.description', ready: true },
   { id: 'modeSwitch', title: 'mode.title', description: 'mode.description', ready: true },
@@ -243,18 +249,40 @@ function Switch(props: {
   ><span className="dbg-switch__thumb" aria-hidden="true" /></button>;
 }
 
-export function SettingsPage({form, t, autoT, presetT, loadCatalog}: {
+export function SettingsPage({form, t, autoT, presetT, sidebarTargetsStore, sidebarTargets}: {
   form: ConfigForm<BetterGuiConfig>;
   t: Translate;
   autoT: Translate;
   presetT: Translate;
-  loadCatalog: () => Promise<any>;
+  sidebarTargetsStore?: SidebarTargetsStore;
+  sidebarTargets?: SidebarAvailability;
 }) {
   const [snapshot, setSnapshot] = React.useState(() => form.getSnapshot());
   const [pending, setPending] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
+  const [storeTargets, setStoreTargets] = React.useState<SidebarAvailability>(
+    () => sidebarTargets ?? sidebarTargetsStore?.getSnapshot() ?? ALL_SIDEBAR_TARGETS_AVAILABLE,
+  );
+  const [externalRuleCount, setExternalRuleCount] = React.useState(() => getExternalSidebarRuleCount());
 
   React.useEffect(() => form.subscribe(() => setSnapshot(form.getSnapshot())), [form]);
+  React.useEffect(() => {
+    if (sidebarTargets !== undefined) {
+      setStoreTargets(sidebarTargets);
+      return undefined;
+    }
+    if (!sidebarTargetsStore) return undefined;
+    setStoreTargets(sidebarTargetsStore.getSnapshot());
+    const unsubscribe = sidebarTargetsStore.subscribe(() => {
+      setStoreTargets(sidebarTargetsStore.getSnapshot());
+    });
+    void sidebarTargetsStore.refresh();
+    return unsubscribe;
+  }, [sidebarTargetsStore, sidebarTargets]);
+  React.useEffect(() => {
+    setExternalRuleCount(getExternalSidebarRuleCount());
+    return subscribeExternalRules(() => setExternalRuleCount(getExternalSidebarRuleCount()));
+  }, []);
 
   const commit = async (ops: readonly SettingsPathOp[]) => {
     setPending(value => value + 1);
@@ -278,6 +306,9 @@ export function SettingsPage({form, t, autoT, presetT, loadCatalog}: {
     ...DEFAULT_SIDEBAR_VISIBILITY,
     ...sidebar,
   };
+  const resolvedTargets = sidebarTargets ?? storeTargets;
+  const visibleSidebarRows = SIDEBAR_ROWS.filter(row => resolvedTargets[row.key] === true);
+  const showSidebarModule = visibleSidebarRows.length > 0 || externalRuleCount > 0;
 
   return <div className="dbg-page">
     <style>{CSS}</style>
@@ -285,6 +316,7 @@ export function SettingsPage({form, t, autoT, presetT, loadCatalog}: {
     <p className="dbg-subtitle">{t('subtitle')}</p>
     {snapshot.status === 'unavailable' ? <p className="dbg-note" role="alert">{t('unavailable')}</p> : null}
     {MODULES.map(module => {
+      if (module.id === 'sidebarRowHider' && !showSidebarModule) return null;
       const enabled = config?.modules[module.id]?.enabled === true;
       return <section className="dbg-card" data-dbg-module={module.id} key={module.id}>
         <div className="dbg-card__head">
@@ -301,23 +333,25 @@ export function SettingsPage({form, t, autoT, presetT, loadCatalog}: {
           /> : <span className="dbg-note">{t('pending')}</span>}
         </div>
         {module.id === 'sidebarRowHider' && module.ready ? <div className="dbg-fields">
-          <strong>{t('sidebar.rows')}</strong>
-          {SIDEBAR_ROWS.map(row => <label className="dbg-check-row" key={row.key}>
-            <input
-              className="dbg-check"
-              type="checkbox"
-              checked={visibility[row.key]}
-              disabled={disabled}
-              data-dbg-sidebar-row={row.key}
-              onChange={event => { void commit([{op: 'set', path: ['modules', 'sidebarRowHider', row.key], value: event.target.checked}]); }}
-            />
-            <span>{t(row.label)}</span>
-          </label>)}
+          {visibleSidebarRows.length > 0 ? <>
+            <strong>{t('sidebar.rows')}</strong>
+            {visibleSidebarRows.map(row => <label className="dbg-check-row" key={row.key}>
+              <input
+                className="dbg-check"
+                type="checkbox"
+                checked={visibility[row.key]}
+                disabled={disabled}
+                data-dbg-sidebar-row={row.key}
+                onChange={event => { void commit([{op: 'set', path: ['modules', 'sidebarRowHider', row.key], value: event.target.checked}]); }}
+              />
+              <span>{t(row.label)}</span>
+            </label>)}
+          </> : null}
           <p className="dbg-note">{t('sidebar.external')} <code className="dbg-code">registerSidebarRule</code></p>
-          {enabled ? <SidebarShortcuts visibility={visibility} /> : null}
+          {enabled ? <SidebarShortcuts visibility={visibility} available={resolvedTargets} /> : null}
         </div> : null}
         {module.id === 'nekoHero' && enabled ? <NekoHeroSection /> : null}
-        {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} loadCatalog={loadCatalog} t={autoT} /> : null}
+        {module.id === 'autoDefault' && enabled ? <AutoReviewSettings form={form} t={autoT} /> : null}
         {module.id === 'modeSwitch' && enabled ? <ModePresentationSettings
           t={t}
           presetT={presetT}

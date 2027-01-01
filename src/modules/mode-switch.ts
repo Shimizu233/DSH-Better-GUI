@@ -67,6 +67,7 @@ export function patchAgentPresets(
   log: any,
   isEnabled: () => boolean = () => true,
   readPresentation: () => ModePresentationMap = () => ({}),
+  ownerCtx?: any,
 ): boolean {
   if (ap === null || typeof ap !== 'object') return false
   if (ap.__dshModeSwitchPatched === true) return true
@@ -90,14 +91,27 @@ export function patchAgentPresets(
       } catch (error) {
         if (!isLockedRefusal(error)) throw error
         // Guarded release: reproduce the committed swap minus the turnBoundary
-        // check. `recompose` is what the guarded path calls right after its
-        // check, so tool re-linking and tools/change stay identical.
+        // check. DSH <= 0.4.0 exposes `recompose()`; DSH 0.4.1+ exposes `mount()`.
+        let preset: any
         const recompose = self.recompose
-        if (typeof recompose !== 'function') {
-          log?.warn?.('[dsh-mode-switch] locked switch and no recompose(); re-throwing')
+        if (typeof recompose === 'function') {
+          preset = await recompose.call(self, agent.ctx, agentPreset)
+        } else if (typeof self.mount === 'function') {
+          const targetId = typeof self.canonicalId === 'function'
+            ? self.canonicalId(agentPreset)
+            : agentPreset
+          preset = await self.mount(agent.ctx, targetId)
+          if (typeof self.owner?.emit === 'function') {
+            self.owner.emit('tools/change')
+          } else if (typeof ownerCtx?.emit === 'function') {
+            ownerCtx.emit('tools/change')
+          } else if (typeof agent?.ctx?.emit === 'function') {
+            agent.ctx.emit('tools/change')
+          }
+        } else {
+          log?.warn?.('[dsh-mode-switch] locked switch and neither recompose() nor mount() available; re-throwing')
           throw error
         }
-        const preset = await recompose.call(self, agent.ctx, agentPreset)
         if (typeof agent?.session?.append === 'function') {
           agent.session.append('agent-preset/selected', { agentPreset: preset.id })
         } else {
@@ -249,7 +263,7 @@ export function ensurePatched(
 ): boolean {
   try {
     const ap = ctx.get?.('agentPresets')
-    return patchAgentPresets(ap, log ?? ctx.logger, isEnabled, readPresentation)
+    return patchAgentPresets(ap, log ?? ctx.logger, isEnabled, readPresentation, ctx)
   } catch (error) {
     log?.warn?.(`[dsh-mode-switch] ensurePatched failed: ${String(error)}`)
     return false
@@ -312,7 +326,7 @@ export function apply(
   ctx.inject(['agentPresets'], (apCtx: any) => {
     try {
       const ap = apCtx.agentPresets ?? apCtx.get?.('agentPresets')
-      patchAgentPresets(ap, ctx.logger, isEnabled, readPresentation)
+      patchAgentPresets(ap, ctx.logger, isEnabled, readPresentation, ctx)
       registerRosterRoute(ctx, ap, isEnabled)
       ctx.effect(() => () => restoreAgentPresets(ap), 'dsh-better-gui: restore agent preset service')
     } catch (error) {
@@ -340,7 +354,7 @@ export function apply(
   const tool = defineTool({
     name: 'mode_switch',
     description:
-      '把当前会话切换到另一个 agent 预设(模式),例如 standard(标准模式)、cordis(创造模式)。' +
+      '把当前会话切换到另一个 agent 预设(模式),例如 ptc(智能体模式)、standard(传统模式)。' +
       '切换走宿主 agentPresets.select 路径,成功后本会话的工具与提示词组合变为目标预设,界面上的模式标签会同步更新。' +
       '先不带 preset 用 action=list 查看可用模式。界面被隐藏的模式仍会在此列出并可切换。\n' +
       'Switch THIS session to another agent preset (mode). Uses the host agentPresets.select path; the UI mode label updates automatically. ' +
@@ -352,7 +366,7 @@ export function apply(
       },
       preset: {
         type: 'string',
-        description: '目标模式 id(如 standard / cordis)。 The target preset id to switch to.',
+        description: '目标模式 id(如 ptc / standard)。 The target preset id to switch to.',
       },
     },
     output: {
@@ -377,7 +391,7 @@ export function apply(
       if (agentPresets === void 0) return { ok: false, message: 'mode_switch: agentPresets service unavailable' }
       // Guarantee the mid-session wrapper is installed before we use the service
       // (covers a boot where the inject callback did not run).
-      patchAgentPresets(agentPresets, ctx.logger, isEnabled, readPresentation)
+      patchAgentPresets(agentPresets, ctx.logger, isEnabled, readPresentation, ctx)
       const agent = exec?.agent
       if (agent === void 0) return { ok: false, message: 'mode_switch: no agent on this execution context' }
 
